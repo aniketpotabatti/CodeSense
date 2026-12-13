@@ -84,6 +84,7 @@ type Store = {
   addHistoryEntry: (entry: Omit<HistoryEntry, "id" | "timestamp">) => void;
   removeHistoryEntry: (id: string) => void;
   clearHistory: () => void;
+  clearInsight: () => void;
 };
 
 const emptyInsight = (): Insight => ({
@@ -221,6 +222,14 @@ export const useCodesense = create<Store>()(
       patchSettings: (patch) =>
         set((state) => ({ settings: { ...state.settings, ...patch } })),
       setPanelTab: (tab) => set({ panelTab: tab }),
+      clearInsight: () => {
+        const tab = get().panelTab;
+        if (tab === "complexity") {
+          set({ complexity: null, complexityStatus: "idle", complexityError: null });
+        } else if (get()[tab].status !== "streaming") {
+          set({ [tab]: emptyInsight(), ...(tab === "suggest" ? { suggestPreview: "" } : {}) });
+        }
+      },
       dismissCoach: () => set({ coachDismissed: true }),
       rateFeedback: (key, kind) =>
         set((state) => ({ feedback: { ...state.feedback, [key]: kind } })),

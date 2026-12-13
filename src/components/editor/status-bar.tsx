@@ -46,7 +46,7 @@ export function StatusBar({ openInsight }: { openInsight?: () => void } = {}) {
     aiTone = "busy";
   } else if (hasUserKey) {
     const provName = model && model !== "Demo" && model !== "demo" ? model : "API Key active";
-    aiLabel = `Got API Key � ${provName}`;
+    aiLabel = provName;
     aiTone = "ok";
   } else if (provider === "demo" || model === "Demo") {
     aiLabel = "Demo mode";
@@ -69,12 +69,12 @@ export function StatusBar({ openInsight }: { openInsight?: () => void } = {}) {
   return (
     <footer className="flex h-8 shrink-0 items-center gap-3 overflow-hidden border-t border-border bg-surface px-3 font-mono text-xs text-muted">
       <span
-        className="tabular-nums"
+        className="shrink-0 tabular-nums text-foreground"
         title={`Ln ${cursor.line}, Col ${cursor.col}`}
       >
         Ln {cursor.line}, Col {cursor.col}
       </span>
-      <span className="hidden sm:inline" title={file.language}>
+      <span className="hidden border-l border-border pl-3 sm:inline" title={file.language}>
         {file.language}
       </span>
       <span
@@ -121,7 +121,7 @@ export function StatusBar({ openInsight }: { openInsight?: () => void } = {}) {
         >
           v{version}
         </a>
-        <span className="flex items-center gap-1.5">
+        <span className="flex items-center gap-1.5 rounded-full bg-surface-2 px-2 py-0.5 text-foreground">
           <span
             className={cn(
               "size-1.5 rounded-full",

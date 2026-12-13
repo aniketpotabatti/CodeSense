@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - None
 
 
+## [0.5.4] - 2026-12-13
+
+- Added debounce presets, confirmed API key removal, and actions to download or clear an insight.
+- Improved the editor divider, status bar and narrow panel layout.
+
 ## [0.5.3] - 2026-10-27
 
 ### Added

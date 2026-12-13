@@ -11,6 +11,7 @@ import { auditSecurity } from "@/lib/codesense/security-audit";
 import { Markdown } from "./markdown";
 import { RefactorDiffDialog } from "./refactor-diff-dialog";
 import { cn } from "@/lib/utils";
+import { Download, Eraser } from "lucide-react";
 
 export function InsightPanel() {
   const panelTab = useCodesense((s) => s.panelTab);
@@ -40,6 +41,40 @@ export function InsightPanel() {
             ? test
           : null;
 
+  const file = useCodesense(getActiveFile);
+  const data = review.review;
+  const code = panelTab === "test" ? test.test?.code : undefined;
+  const busy = active?.status === "streaming";
+  const report = useMemo(() => {
+    if (panelTab === "review" && data) {
+      return [data.summary, data.walkthrough,
+        ...data.risks.map(r => "- " + r.severity + " (line " + (r.line ?? "?") + ") " + r.msg),
+        data.refactor?.description, data.refactor?.diff && "~~~diff\n" + data.refactor.diff + "\n~~~"
+      ].filter(Boolean).join("\n\n");
+    }
+    if (panelTab === "complexity" && complexity) {
+      return [
+        "Maintainability: " + complexity.score + "/100",
+        "Cyclomatic complexity: " + complexity.cyclomatic,
+        "Time: " + complexity.estimatedTime + " · Space: " + complexity.estimatedSpace,
+        ...complexity.functions.map(f => "- " + f.name + " (line " + f.startLine + ") complexity " + f.cyclomatic),
+        ...complexity.issues.map(i => "- Line " + i.line + ": " + i.message),
+      ].join("\n\n");
+    }
+    return code || active?.text || (panelTab === "suggest" ? suggestPreview : "");
+  }, [panelTab, data, complexity, code, active?.text, suggestPreview]);
+
+  function download() {
+    const base = file.name.replace(/\.[^.]+$/, "");
+    const ext = file.name.split(".").pop();
+    const body = code || "# " + file.name + " — " + panelTab + "\n\n" + report;
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([body], { type: code ? "text/plain" : "text/markdown" }));
+    link.download = code ? base + ".test." + ext : base + "." + panelTab + ".md";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
   const loadHistory = useCodesense((s) => s.loadHistory);
   useEffect(() => {
     void loadHistory();
@@ -47,7 +82,7 @@ export function InsightPanel() {
 
   return (
     <aside className="flex h-full min-h-0 flex-col bg-surface">
-      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-2 md:h-9">
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-2 py-1">
         <PanelTab
           active={panelTab === "explain"}
           onClick={() => setPanelTab("explain")}
@@ -83,7 +118,19 @@ export function InsightPanel() {
           label="Profile"
           status={complexityStatus}
         />
-        <CopyButton text={active?.text ?? ""} disabled={!active?.text} />
+        {(report || active?.error || (panelTab === "complexity" && complexityError)) && (
+          <div className="ml-auto flex items-center gap-1">
+            <CopyButton text={report} disabled={!report} />
+            <Button variant="ghost" size="icon" disabled={!report || busy} onClick={download}
+              title={code ? "Download test file" : "Export Markdown"} aria-label={code ? "Download test file" : "Export Markdown"}>
+              <Download className="size-3.5" />
+            </Button>
+            <Button variant="ghost" size="icon" disabled={busy} title="Clear insight" aria-label="Clear insight"
+              onClick={() => useCodesense.getState().clearInsight()}>
+              <Eraser className="size-3.5" />
+            </Button>
+          </div>
+        )}
       </div>
 
       {!coachDismissed && (
@@ -187,7 +234,12 @@ function CopyButton({ text, disabled }: { text: string; disabled: boolean }) {
       disabled={disabled}
       aria-label="Copy insight"
       onClick={async () => {
-        await navigator.clipboard.writeText(text);
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          toast.error("Clipboard access unavailable");
+          return;
+        }
         setCopied(true);
         toast.success("Copied to clipboard");
         window.setTimeout(() => setCopied(false), 1200);
@@ -739,10 +791,8 @@ function ComplexityBody({
   const [ran, setRan] = useState(false);
 
   useEffect(() => {
-    if (!complexity) {
-      setRan(false);
-    }
-  }, [complexity]);
+    setRan(false);
+  }, [file.id, file.content]);
 
   useEffect(() => {
     if (ran || status !== "idle" || complexity || !file.content.trim()) {

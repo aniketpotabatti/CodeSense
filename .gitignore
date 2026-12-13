@@ -64,8 +64,3 @@ $RECYCLE.BIN/
 tmp/
 temp/
 .temp/
-
-# ─── Optional: keep only one server entrypoint in the repo ───
-# Uncomment if you want to ship only server.cjs:
-# server.mjs
-# server-standalone.mjs

@@ -123,21 +123,19 @@ export function SettingsSheet() {
 
   async function saveApiKey() {
     const trimmed = apiKey.trim();
-    let stored = trimmed;
-    if (trimmed) {
-      stored = await encryptKey(trimmed);
-    }
-    patchSettings({ apiKey: stored });
+    if (!trimmed) return;
+    patchSettings({ apiKey: await encryptKey(trimmed) });
     setOpen(false);
-    if (trimmed) {
-      toast.success("API key saved", {
-        description: "Live requests will use the provided key.",
-      });
-    } else {
-      toast.info("API key cleared", {
-        description: "Running in demo mode.",
-      });
-    }
+    toast.success("API key saved");
+  }
+
+  function clearKey() {
+    if (!window.confirm("Remove the API key from this browser? You’ll need to enter it again to use it.")) return;
+    patchSettings({ apiKey: "" });
+    setApiKey("");
+    setShowKey(false);
+    setPing({ status: "idle", latencyMs: null, provider: null, error: null });
+    toast.info("API key cleared");
   }
 
   async function handleTestPing() {
@@ -206,7 +204,7 @@ export function SettingsSheet() {
   }
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet open={open} onOpenChange={(next) => { setShowKey(false); setOpen(next); }}>
       <SheetTrigger asChild>
         <Button variant="ghost" size="icon" aria-label="Settings">
           <Settings2 className="size-4" />
@@ -265,6 +263,15 @@ export function SettingsSheet() {
                 {settings.debounceMs}ms
               </span>
             </div>
+            <div className="grid grid-cols-3 gap-1">
+              {([["Fast", 300], ["Balanced", 600], ["Relaxed", 1000]] as const).map(([label, ms]) => (
+                <button key={ms} aria-pressed={settings.debounceMs === ms}
+                  className="rounded-md border border-border py-1.5 text-xs hover:bg-surface-2 aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:text-accent"
+                  onClick={() => patchSettings({ debounceMs: ms })}>
+                  {label}<span className="block tabular-nums">{ms} ms</span>
+                </button>
+              ))}
+            </div>
             <Slider
               min={300}
               max={1200}
@@ -282,7 +289,7 @@ export function SettingsSheet() {
 
 
           <SettingsCard icon={<Key className="size-3.5" />} title="AI Provider">
-            <div className="flex items-center gap-2 border-border rounded-md bg-input px-2 py-1 focus-within:ring-accent">
+            <div className="flex flex-wrap items-center gap-2 border border-border rounded-md bg-input px-2 py-1 focus-within:ring-accent">
               <Button
                 variant="ghost"
                 size="sm"
@@ -299,10 +306,10 @@ export function SettingsSheet() {
               <input
                 type={showKey ? "text" : "password"}
                 value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
+                onChange={(event) => { setApiKey(event.target.value); setPing({ ...ping, status: "idle" }); }}
                 placeholder="Enter Gemini, OpenAI, Claude, or xAI key…"
                 aria-label="API key"
-                className="flex-1 bg-transparent border-none outline-none text-xs text-foreground placeholder:text-muted"
+                className="min-w-24 flex-1 bg-transparent border-none outline-none text-xs text-foreground placeholder:text-muted"
               />
               {detectedProvider && (
                 <span
@@ -329,14 +336,14 @@ export function SettingsSheet() {
                   "Test Key"
                 )}
               </Button>
-              <Button size="sm" onClick={saveApiKey}>
+              <Button size="sm" disabled={!apiKey.trim() || ping.status === "testing"} onClick={saveApiKey}>
                 Save key
               </Button>
             </div>
-            <p className="text-xs text-muted">
-              Stored in your browser (localStorage). Clear the field and save
-              to go back to demo mode.
-            </p>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted">
+              Stored in this browser
+              <Button variant="ghost" size="sm" disabled={!settings.apiKey || ping.status === "testing"} onClick={clearKey}>Clear key</Button>
+            </div>
             {ping.status !== "idle" && (
               <div
                 className={[

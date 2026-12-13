@@ -125,6 +125,19 @@
   height: 1px;
 }
 
+.codesense-handle[aria-orientation="vertical"]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 3px;
+  height: 32px;
+  transform: translateY(-50%);
+  border-radius: 3px;
+  background: var(--color-muted);
+}
+
+.codesense-handle:is(:hover, :focus-visible, [data-separator="active"])::after,
 .codesense-handle:hover::before,
 .codesense-handle[data-separator="active"]::before,
 .codesense-handle[data-separator="focus"]::before {

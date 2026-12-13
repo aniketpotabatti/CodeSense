@@ -43,8 +43,8 @@ export function Toolbar() {
   const contextCount = contextFiles.length;
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3 md:h-12 md:px-4">
-      <Logo />
+    <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2 md:gap-2 md:h-12 md:px-4">
+      <Logo className="max-sm:[&>span:last-child]:sr-only max-[360px]:hidden" />
       <div className="mx-1 hidden h-5 w-px bg-border sm:block" />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -65,7 +65,7 @@ export function Toolbar() {
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      <div className="ml-auto flex items-center gap-1">
+      <div className="ml-auto flex items-center gap-1 max-sm:flex-1 max-sm:justify-between max-sm:gap-0 max-sm:[&>button]:m-0 max-sm:[&>button]:w-[12%] max-sm:[&>button]:px-0">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -75,7 +75,7 @@ export function Toolbar() {
               disabled={explainStatus === "streaming"}
             >
               <ScanText className="size-3.5" />
-              <span className="hidden md:inline">Explain</span>
+              <span className="sr-only lg:not-sr-only">Explain</span>
             </Button>
           </TooltipTrigger>
           <TooltipContent>Explain selection or cursor context (Ctrl/Cmd+E)</TooltipContent>
@@ -89,7 +89,7 @@ export function Toolbar() {
               disabled={reviewStatus === "streaming"}
             >
               <ListChecks className="size-3.5" />
-              <span className="hidden md:inline">Review</span>
+              <span className="sr-only lg:not-sr-only">Review</span>
             </Button>
           </TooltipTrigger>
           <TooltipContent>Review the current file (Ctrl/Cmd+S)</TooltipContent>
@@ -104,7 +104,7 @@ export function Toolbar() {
               disabled={suggestStatus === "streaming"}
             >
               <Sparkles className="size-3.5" />
-              <span className="hidden md:inline">Suggest</span>
+              <span className="sr-only lg:not-sr-only">Suggest</span>
             </Button>
           </TooltipTrigger>
           <TooltipContent>Generate code completion at cursor</TooltipContent>
@@ -118,7 +118,7 @@ export function Toolbar() {
               disabled={testStatus === "streaming"}
             >
               <Play className="size-3.5" />
-              <span className="hidden md:inline">Test</span>
+              <span className="sr-only lg:not-sr-only">Test</span>
             </Button>
           </TooltipTrigger>
           <TooltipContent>Generate unit tests for the current file</TooltipContent>
@@ -131,7 +131,7 @@ export function Toolbar() {
               onClick={() => void runComplexity()}
             >
               <Activity className="size-3.5" />
-              <span className="hidden md:inline">Profile</span>
+              <span className="sr-only lg:not-sr-only">Profile</span>
             </Button>
           </TooltipTrigger>
           <TooltipContent>
@@ -172,7 +172,7 @@ export function Toolbar() {
                 >
                   <File className="size-3.5 opacity-50" />
                   <span className="truncate">{file.name}</span>
-                  <span className="ml-auto flex items-center gap-1.5">
+                  <span className="ml-auto flex items-center gap-1 max-sm:flex-1 max-sm:justify-between max-sm:gap-0 max-sm:[&>button]:m-0 max-sm:[&>button]:w-[12%] max-sm:[&>button]:px-0.5">
                     <span className="rounded-full border border-border px-1.5 py-0 text-[10px] text-muted-foreground">
                       {file.language}
                     </span>
