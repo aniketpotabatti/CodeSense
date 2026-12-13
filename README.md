@@ -23,7 +23,7 @@ Open [localhost:8080](http://localhost:8080). You can try the app without an acc
 
 ### Try the retry example
 
-![CodeSense showing the TypeScript retry example in Monaco beside its local complexity report](docs/images/codesense-profile.png)
+![CodeSense showing the TypeScript retry example in Monaco beside its local complexity report](public/codesense-profile.png)
 
 1. Open `retry.ts` and click **Profile**. The report scores `withRetry` at 6 for cyclomatic complexity and `sleep` at 1. Trace the loop and the early exit to see where those extra paths come from.
 2. Select the `catch` block and click **Explain**. Look for the condition that stops another retry even when attempts remain.
