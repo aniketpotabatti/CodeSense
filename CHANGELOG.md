@@ -26,6 +26,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - None
 
 
+## [0.5.5] - 2026-12-13
+
+### Added
+- Added eight project skills and guides for verification, release preparation and platform dependencies.
+- Added an architecture guide and organized the roadmap, feature proposals and MLOps plan under `docs/`.
+- Added read-only checks for pull requests, main branch pushes and explicit version tags.
+
+### Changed
+- Renamed the package to `codesense` and moved default build flags to `config/app-env.json`.
+- Replaced the Linux-only preview helper with a project-specific controller that leaves unrelated processes alone.
+- Updated browser checks to wait for Monaco before capturing desktop and mobile screenshots.
+
+### Fixed
+- Removed the legacy local flag override and the test suite’s dependency on ignored workspace instructions.
+- Clearing a toolbar-generated complexity report now leaves the Profile panel empty.
+- Fixed Windows command handling and test discovery so `npm test` includes both application and script tests.
+- Allowed Monaco’s embedded icon font to load under the content security policy.
+
 ## [0.5.4] - 2026-12-13
 
 - Added debounce presets, confirmed API key removal, and actions to download or clear an insight.

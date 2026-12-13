@@ -3,7 +3,7 @@
  * Brand-asset gate shared by browser-smoke.mjs (and unit-testable without a
  * browser): a canvas app is almost always a game / visually rich app, and
  * those must ship a custom share card — the default og.grok.me placeholder is
- * not acceptable for them (see .grok/skills/og/SKILL.md).
+ * not acceptable for them (see .agents/skills/design-ui/references/identity.md).
  *
  * Games must also set type=x:game in src/lib/og/site.json so the platform
  * injector emits og:type for X game-card unfurls, and public/x-banner.jpg for
@@ -38,7 +38,7 @@ import { OG_SITE_REL_PATH, readOgSite, siteHasCustomCard } from "./grok-pwa-shar
 export const MAX_CARD_BYTES = 600 * 1024;
 
 // Written by the brand task while it generates, removed when it finishes.
-export const OG_PENDING_REL_PATH = ".grok/og-pending";
+export const OG_PENDING_REL_PATH = ".cache/og-pending";
 // A Stop mid-generation leaves the marker behind, so the demotion expires
 // instead of hiding a missing card forever on that workspace.
 export const OG_PENDING_MAX_AGE_MS = 10 * 60 * 1000;
@@ -65,7 +65,7 @@ export function ogPendingActive(workspaceRoot, now = Date.now()) {
  */
 export function computeBrandWarnings({
   hasCanvas,
-  workspaceRoot = "/workspace",
+  workspaceRoot = join(dirname(fileURLToPath(import.meta.url)), ".."),
   now = Date.now(),
 }) {
   if (ogPendingActive(workspaceRoot, now)) return [];
@@ -82,10 +82,10 @@ export function computeBrandWarnings({
  */
 function brandWarningsOnDisk({
   hasCanvas,
-  workspaceRoot = "/workspace",
+  workspaceRoot = join(dirname(fileURLToPath(import.meta.url)), ".."),
   cardRequired = false,
 }) {
-  const skillPath = join(workspaceRoot, ".grok/skills/og/SKILL.md");
+  const skillPath = join(workspaceRoot, ".agents/skills/design-ui/references/identity.md");
   const sitePath = join(workspaceRoot, OG_SITE_REL_PATH);
   const site = readOgSite(workspaceRoot);
   const cardPath = [

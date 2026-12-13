@@ -1,4 +1,4 @@
-import { Activity, Check, Copy, Lightbulb, ListChecks, PauseCircle, Play, ScanText, Sparkles, Square, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Activity, Check, Copy, Lightbulb, ListChecks, PauseCircle, Play, ScanText, Sparkles, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -168,7 +168,6 @@ export function InsightPanel() {
           ) : (
             <ComplexityBody
               complexity={complexity}
-              status={complexityStatus}
               error={complexityError}
               runComplexity={runComplexity}
             />
@@ -778,29 +777,21 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 function ComplexityBody({
   complexity,
-  status,
   error,
   runComplexity,
 }: {
   complexity: ComplexityReport | null;
-  status: "idle" | "done" | "error";
   error: string | null;
   runComplexity: () => Promise<void>;
 }) {
   const file = useCodesense(getActiveFile);
-  const [ran, setRan] = useState(false);
-
+  // Auto-run on entry or edits. Clearing a result must leave the panel empty.
   useEffect(() => {
-    setRan(false);
-  }, [file.id, file.content]);
-
-  useEffect(() => {
-    if (ran || status !== "idle" || complexity || !file.content.trim()) {
-      return;
+    const current = useCodesense.getState();
+    if (current.complexityStatus === "idle" && !current.complexity && file.content.trim()) {
+      void runComplexity();
     }
-    void runComplexity();
-    setRan(true);
-  }, [ran, status, complexity, runComplexity, file.content]);
+  }, [file.id, file.content, runComplexity]);
 
   if (error) {
     return (

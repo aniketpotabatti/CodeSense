@@ -64,3 +64,5 @@ $RECYCLE.BIN/
 tmp/
 temp/
 .temp/
+.node_modules.lock
+.grok/

@@ -37,10 +37,13 @@ describe("codesense provider", () => {
       const out = demoResponse({ mode: "explain", language: "rust", snippet: "fn main() {}\n" });
       assert.ok(out.length > 20);
     });
-    it("produces structured review with GOOD/IMPROVE/REFACTOR", () => {
+    it("produces a structured JSON review", () => {
       const out = demoResponse({ mode: "review", language: "typescript", snippet: "export const x = 1;\n" });
-      assert.ok(out.includes("What's good") || out.includes("improve"));
-      assert.ok(out.length > 50);
+      const review = JSON.parse(out);
+      assert.match(review.summary, /typescript/i);
+      assert.ok(review.walkthrough.length > 0);
+      assert.ok(review.risks[0].msg.length > 0);
+      assert.equal(typeof review.refactor.diff, "string");
     });
     it("produces suggest completion", () => {
       const out = demoResponse({ mode: "suggest", language: "python", snippet: "def foo():\n    " });

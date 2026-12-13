@@ -1,224 +1,102 @@
-﻿<p align="center">
-  <img src="public/head-image.jpg" alt="CodeSense Banner" width="100%" />
-</p>
+![CodeSense — Explain. Review. Suggest.](public/head-image.jpg)
 
 # CodeSense
 
-**Real-time code explanation, review, and completion — inside your editor.**
+**Explore unfamiliar code, review a file, and draft tests in a browser-based editor.**
 
-CodeSense is a live GenAI code editor that streams fast, focused LLM responses as you select, save, or pause. Three modes — **Explain**, **Review**, and **Suggest** — share a unified SSE gateway. No multi-step agents, no RAG: just open the app and start coding.
+I built CodeSense to keep a question about code next to the code itself. Select a function to get an explanation, inspect a suggested change in a diff, or check which branches make a function harder to follow. The editor stays open beside the results.
 
-<p align="center">
-  <a><img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React 19"/></a>
-  <a><img src="https://img.shields.io/badge/TanStack%20Start-1-000000?logo=tanstack" alt="TanStack Start"/></a>
-  <a><img src="https://img.shields.io/badge/Tailwind%20CSS-v4-38BDF8?logo=tailwindcss" alt="Tailwind v4"/></a>
-  <a><img src="https://img.shields.io/badge/Vercel-deployed-000000?logo=vercel" alt="Vercel"/></a>
-  <a><img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT"/></a>
-</p>
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md)
 
----
+## Quick start
 
-## ✨ What it does
+Use **Node.js 22.17 or later in the 22.x series** and npm. The editor loads Monaco from a CDN, so the first visit requires an internet connection.
 
-| Mode | Trigger | Output |
-|------|---------|--------|
-| **Explain** | Select code, or press **Ctrl/Cmd+E** | Streaming natural-language explanation (2–4 sentences) |
-| **Review** | Press **Ctrl/Cmd+S**, or click **Review** | Structured JSON review: summary, walkthrough, risks, refactor |
-| **Suggest** | Pause while typing (debounced) | Inline ghost-text completion — accept with **Tab** |
-
-Additional capabilities:
-- **Multi-language support**: TypeScript, JavaScript, Python, Go, Rust, Java, JSON, HTML, CSS, SQL, Markdown
-- **Bring Your Own Key (BYOK)**: Paste any provider key in Settings; it stays in your browser's `localStorage`
-- **Demo mode**: Fully usable offline with synthetic responses — no API key required
-- **Resizable split editor** with an insight panel; mobile-ready bottom sheet
-- **Sample files** pre-loaded for every supported language
-- **Health endpoint**: `GET /api/codesense`
-
----
-
-## 🚀 Quick Start
-
-```bash
-# 1. Install dependencies
-npm install
-
-# 2. Start the dev server (0.0.0.0:8080)
+```sh
+git clone https://github.com/aniketpotabatti/CodeSense.git
+cd CodeSense
+npm ci
 npm run dev
-
-# 3. Open the app
-# http://localhost:8080
 ```
 
-The app is a single-page TanStack Start application. The dev server binds to `0.0.0.0:8080` — the live-preview contract.
+Open [localhost:8080](http://localhost:8080). You can try the app without an account, database, or API key.
 
-### Available scripts
+### Try the retry example
 
-| Script | Purpose |
-|--------|---------|
-| `npm run dev` | Start dev server on `0.0.0.0:8080` |
-| `npm run build` | Production build (Vite + DB migrations) |
-| `npm run preview` | Serve the production build locally |
-| `npm run typecheck` | TypeScript type checking |
-| `npm run lint` | ESLint |
-| `npm run format` | Prettier |
-| `npm run test` | Unit tests |
-| `npm run db:migrate` | Apply PGLite migrations |
+![CodeSense showing the TypeScript retry example in Monaco beside its local complexity report](docs/images/codesense-profile.png)
 
----
+1. Open `retry.ts` and click **Profile**. The report scores `withRetry` at 6 for cyclomatic complexity and `sleep` at 1. Trace the loop and the early exit to see where those extra paths come from.
+2. Select the `catch` block and click **Explain**. Look for the condition that stops another retry even when attempts remain.
+3. Click **Review** to inspect the file, then **Test** to download a test draft. One useful case to check is whether a failed task stops immediately when `shouldRetry` returns `false`.
 
-## 🔑 API Keys & Providers
+**Demo mode** streams sample responses for the AI tools. Connect a provider for answers based on your code. **Profile** always analyzes the current file locally, including in demo mode.
 
-By default CodeSense runs in **demo mode**, streaming offline synthetic responses so the UI is fully usable without any credentials.
+## Editor tools
 
-To use real providers, open **Settings** and paste your API key:
+| Tool | What you can do |
+| --- | --- |
+| **Explain** | Select a block or use the code around the cursor. Press `Ctrl/Cmd + E` to request an explanation. |
+| **Review** | Read a summary, walkthrough, and risks by severity. Preview a proposed refactor in a diff before applying it. |
+| **Suggest** | Pause while typing to see an inline completion. Press `Tab` to accept it. |
+| **Test** | Inspect generated test cases and download the source file. Review and run it in your own test environment. |
+| **Profile** | Inspect cyclomatic complexity, nesting depth, and estimated time and space complexity. Treat the estimates and warnings as heuristics. Confirm performance with benchmarks. |
 
-| Key prefix | Provider | Default model |
-|------------|----------|---------------|
-| `sk-ant-…` | Anthropic Claude | claude-3-5-haiku |
-| `xai-…` | xAI Grok | grok-4.5 |
-| `AIza…` / `AQ…` | Google Gemini | gemini-1.5-flash |
-| `sk-…` or other | OpenAI / OpenAI-compatible | gpt-4o-mini |
+Use `Ctrl/Cmd + K` for the command palette. In **Settings**, choose whether `Ctrl/Cmd + S` triggers a review, test generation, or both. You can also adjust the delay before automatic requests and choose whether other open files contribute context.
 
-- The key is stored in `localStorage` and sent per request as `X-Codesense-Key`.
-- Provider is auto-detected from the key prefix, or can be overridden via `X-Codesense-Provider`.
-- In-app key overrides any server-side env variable.
-- Clear the key and save to return to demo mode.
+## How it works
 
-Provider can also be set server-side via environment variables (`ANTHROPIC_API_KEY`, `XAI_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) with model overrides (`ANTHROPIC_MODEL`, `XAI_MODEL`, `OPENAI_MODEL`, `GEMINI_MODEL`).
+CodeSense uses **React 19**, **TypeScript**, and **Monaco Editor** for the interface. **Zustand** manages editor state, **IndexedDB** stores local history, and **TanStack Start** handles server requests.
 
----
-
-## ⚙️ Settings
-
-Open the Settings sheet from the toolbar to adjust:
-
-| Setting | Range | Default |
-|---------|-------|---------|
-| Explain on select | toggle | on |
-| Review on save | toggle | on |
-| Ghost completions (suggest) | toggle | on |
-| Debounce delay | 300–1200 ms | 600 ms |
-| Theme | dark / light | dark |
-| API key | text | (demo mode) |
-
-Changes persist to `localStorage` across sessions.
-
----
-
-## 🏗️ Architecture
-
-```
-┌─────────────────────────┐      ┌──────────────────────────┐
-│  Browser (React 19)     │      │  TanStack Start Server   │
-│  Monaco Editor + Zustand│      │  SSE gateway (Nitro)     │
-└───────────┬─────────────┘      └─────────────┬────────────┘
-            │  CodesenseRequest (JSON)         │
-            │  mode, language, snippet, cursor │
-            └─────────────┬────────────────────┘
-                          │ POST /api/codesense
-                          ▼
-                  ┌───────────────┐
-                  │  Rate limiter │ 12 req / 60s per client
-                  └───────┬───────┘
-                          ▼
-                  ┌───────────────┐
-                  │  LLM Provider │ Anthropic • xAI • OpenAI • Gemini
-                  └───────────────┘
-                          │ SSE stream (text/event-stream)
-                          ▼
-                  Streaming delta → Editor panel
+```mermaid
+flowchart LR
+    Editor[Monaco editor] --> Store[Editor state]
+    Store -->|Profile| Local[Local complexity analysis]
+    Store -->|Snippet and optional context| API[CodeSense API]
+    API -->|Live request| Provider[Selected AI provider]
+    API -->|No key| Demo[Demo responses]
+    Provider --> Stream[Server-sent events]
+    Demo --> Stream
+    Stream --> Panel[Insight panel]
+    Local --> Panel
 ```
 
-### Key design decisions
+- **Selecting context.** The [snippet builder](src/lib/codesense/snippet.ts) extracts code near the cursor and estimates its token cost. Explain and Review can include up to five additional open files.
+- **Streaming responses.** The [API route](src/routes/api/codesense.ts) validates requests with Zod and applies rate limits. The [provider adapter](src/lib/codesense/provider.ts) handles differences between providers so the editor can consume a common stream.
+- **Making output usable.** Separate parsers turn [reviews](src/lib/codesense/parse-review.ts) and [tests](src/lib/codesense/parse-test.ts) into structured results. The [profiler](src/lib/codesense/complexity.ts) runs in the browser without a model call.
 
-| Concern | Choice | Reason |
-|---------|--------|--------|
-| Streaming | SSE over `fetch` | Simple, real-time LLM streaming |
-| API keys | Client-side `localStorage` | BYOK; never logged or written to disk by the gateway |
-| Rate limit | 12 req / 60s per client IP | Token-bucket in-memory |
-| Context window | ±30 / +10 lines around cursor | Keeps input under ~800 tokens |
-| Default model | Fast/cheap (Haiku-class) | Prioritizes latency for keystroke UX |
-| Ghost text | Monaco native APIs | No DOM hacks; proper editor UX |
-| Framework | React 19 + TanStack Start + Vite | Modern full-stack React framework |
-| Deploy target | Vercel (Nitro preset) | Zero-config serverless deployment |
+## Connect an AI provider
 
-### Out of scope (v1)
+Open **Settings → AI Provider**, enter a key, select **Test Key**, then **Save key**. Testing a key makes a small live request. Alternatively, configure a provider in the server environment before starting the app.
 
-- Multi-step agent loops / tool execution
-- Persistent conversation memory
-- RAG / codebase indexing
-- Authentication / user accounts (Better Auth is wired but opt-in)
-- Jupyter / notebook support
+| Provider | Server environment variable |
+| --- | --- |
+| Google Gemini | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
+| Anthropic | `ANTHROPIC_API_KEY` |
+| OpenAI | `OPENAI_API_KEY` |
+| xAI | `XAI_API_KEY` |
 
----
+A key entered in the browser takes precedence over server credentials. CodeSense stores encrypted key data in local storage and keeps the decryption key in memory. After reloading the page, re-enter the key to use it again.
 
-<!-- ## 📁 Project Structure
+> [!IMPORTANT]
+> Live requests send code through the CodeSense server to the selected provider. Check **Include open files as context** before working with private code. Keep credentials out of Git and public `VITE_` variables. **Clear key** removes the browser credential. A configured server key can still enable live requests.
 
-```
-codesense/
-├── src/
-│   ├── router.tsx              # TanStack router entry (getRouter)
-│   ├── styles.css              # Tailwind v4 + base styles
-│   ├── routes/
-│   │   ├── __root.tsx          # Document shell (AuthProvider, PreviewHostBridge)
-│   │   ├── index.tsx           # Home → AppShell
-│   │   └── api/
-│   │       ├── codesense.ts    # POST /api/codesense (SSE gateway + health)
-│   │       ├── review.ts       # POST /api/review (structured review)
-│   │       └── detect.ts       # POST /api/detect (provider detection)
-│   ├── components/
-│   │   ├── editor/             # AppShell, EditorCanvas, Monaco pane, InsightPanel,
-│   │   │                         FileTabs, Toolbar, SettingsSheet, StatusBar, …
-│   │   └── ui/                 # Radix-based primitives (Button, Sheet, Switch, …)
-│   ├── hooks/                  # use-media-query
-│   └── lib/
-│       ├── codesense/          # Core: provider, prompts, store, stream, rate-limit,
-│   │                         snippet, types, parse-review, samples, apiKeyMiddleware
-│       ├── auth/               # Better Auth (gates, middleware, providers, session)
-│       ├── db.ts               # PGLite database + migrations
-│       └── utils.ts
-├── public/
-│   ├── head-image.jpg          # README banner
-│   ├── favicon.svg
-│   ├── og.jpg                  # Open Graph image
-│   └── __grok/                 # PWA install assets (platform chrome)
-├── migrations/                 # PGLite SQL migrations
-├── scripts/                    # Vite env, PWA plugin, migrate, preview
-├── vite.config.ts              # Vite + TanStack Start + Nitro
-├── tsconfig.json
-├── package.json
-└── startup.sh                  # Dev server restart contract
-``` -->
+## Development
 
----
+| Command | Purpose |
+| --- | --- |
+| `npm test` | Run application and tooling tests using the Node.js test runner. |
+| `npm run typecheck` | Check TypeScript without emitting files. |
+| `npm run lint` | Run ESLint. |
+| `npm run build` | Build the Vercel output. The migration step runs when `DATABASE_URL` is configured. |
+| `npm run preview` | Serve the production build on port 8081. |
+| `npm run smoke` | Check the running development app at desktop and mobile sizes. |
 
-## 🔌 API Reference
+Browser checks use Playwright. Install Chromium with `npx playwright install chromium` or set `BROWSER_CHANNEL=chrome` to use an existing Chrome installation. See the [verification guide](docs/verification.md) for production comparisons and download checks.
 
-### POST /api/codesense
-Streaming endpoint for all three modes. Body: `{ mode, language, snippet, cursorLine, cursorCol }`. Returns `text/event-stream`.
+## Project notes
 
-### POST /api/review
-Structured review endpoint. Accepts optional `X-Codesense-Key` / `X-Codesense-Provider` headers. Returns `SSE stream of JSON review`.
+- [Architecture](docs/architecture.md) and [platform dependencies](docs/platform.md) describe the current implementation.
+- [Roadmap](docs/roadmap.md), [feature proposals](docs/features.md), and the [MLOps proposal](docs/mlops.md) cover future work.
+- [Contributor guide](AGENTS.md) and [release process](docs/release.md) explain how to work on the project.
 
-### POST /api/detect
-Provider detection endpoint.
-
-### GET /api/codesense
-Health check. Returns `{ available, model }`.
-
-### Rate limiting
-- **12 requests per 60-second window** per client IP (X-Forwarded-For / X-Real-IP).
-- 429 Too Many Requests with Retry-After header when exhausted.
-
-
-## 🤝 Contributing
-
-Contributions are welcome! Please fork the repo and submit a pull request.
-
----
-
-## 📄 License
-
-MIT — use it, fork it, ship it.
-
-
+Built by [Aniket Potabatti](https://github.com/aniketpotabatti) · [MIT License](LICENSE)

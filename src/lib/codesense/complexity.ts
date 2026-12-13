@@ -1,5 +1,3 @@
-import type { LanguageId } from "./types.ts";
-
 export type BigOClass =
   | "O(1)"
   | "O(log n)"

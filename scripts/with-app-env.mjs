@@ -1,7 +1,5 @@
-console.log("[with-app-env] script starting");
-
 /**
- * Run a command with `.grok/app-env.json` merged into its environment.
+ * Run a command with `config/app-env.json` merged into its environment.
  *
  * `dev`, `build` and `preview` all route through this wrapper, so the dev
  * server, the built bundle and the preview server can never disagree about
@@ -12,11 +10,6 @@ console.log("[with-app-env] script starting");
  * a secret store, and only `VITE_` vars reach the browser anyway. A real
  * `process.env` entry always wins, so an explicit override still works.
  *
- * That precedence also means the file governs this workspace only. A deployed
- * build runs with the provider's project env, where the deployer sets
- * `VITE_AUTH_ENABLED` itself (today unconditionally `"true"`), so the deployed
- * flag is the platform's, not this file's.
- *
  * Vite picks the values up because `loadEnv` prefix-matches entries already in
  * `process.env`, which is why the merge has to happen before Vite starts.
  */
@@ -26,7 +19,7 @@ import { constants as osConstants } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const APP_ENV_REL_PATH = ".grok/app-env.json";
+export const APP_ENV_REL_PATH = "config/app-env.json";
 
 const VITE_PREFIX = "VITE_";
 
@@ -56,8 +49,9 @@ export function parseAppEnv(text) {
 export function readAppEnv(root) {
   try {
     return parseAppEnv(readFileSync(join(root, APP_ENV_REL_PATH), "utf8"));
-  } catch {
-    return {};
+  } catch (error) {
+    if (error.code === "ENOENT") return {};
+    throw error;
   }
 }
 
@@ -110,7 +104,6 @@ export function isMainModule(moduleUrl) {
 }
 
 function main(argv) {
-console.log("[with-app-env] main called with", argv);
   const [command, ...args] = argv;
   if (!command) {
     console.error("usage: node scripts/with-app-env.mjs <command> [args…]");
@@ -119,20 +112,10 @@ console.log("[with-app-env] main called with", argv);
 
   const env = mergeAppEnv(readAppEnv(projectRoot()), process.env);
 
-  // Ensure locally installed binaries are found
-  const nodeModulesBin = join(projectRoot(), "node_modules", ".bin");
-  env.PATH = `${nodeModulesBin}${process.platform === "win32" ? ";" : ":"}${env.PATH || ""}`;
-
-  console.log("[with-app-env] PATH:", env.PATH);
-
-  // On Windows there is no `vite` executable, only `vite.cmd`. `spawn` cannot
-  // launch `.cmd` files directly (EINVAL), so run them through the system
-  // shell (`shell: true`), which cmd.exe provides natively on Windows.
-  const spawnCommand =
-    process.platform === "win32" ? `${command}.cmd` : command;
-  const spawnOptions = { stdio: "inherit", env };
-  if (process.platform === "win32") spawnOptions.shell = true;
-  const child = spawn(spawnCommand, args, spawnOptions);
+  // Execute Vite through Node so Windows never has to interpret a .cmd shim.
+  const child = command === "vite"
+    ? spawn(process.execPath, [join(projectRoot(), "node_modules/vite/bin/vite.js"), ...args], { stdio: "inherit", env })
+    : spawn(command, args, { stdio: "inherit", env });
 
   // The dev server is long-running and is stopped by signalling this wrapper.
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {

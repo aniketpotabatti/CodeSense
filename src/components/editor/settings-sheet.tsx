@@ -16,9 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/utils";
 import { useCodesense } from "@/lib/codesense/store";
-import { type Settings } from "@/lib/codesense/types";
 import { encryptKey, decryptKey } from "@/lib/codesense/crypto";
 
 /** Client-side provider detection from key prefix (mirrors server-side detectProvider). */
@@ -94,7 +92,6 @@ export function SettingsSheet() {
   const settings = useCodesense((s) => s.settings);
   const patchSettings = useCodesense((s) => s.patchSettings);
   const resetFiles = useCodesense((s) => s.resetFiles);
-  const probeHealth = useCodesense((s) => s.probeHealth);
   const [apiKey, setApiKey] = useState("");
   const [ping, setPing] = useState<{
     status: "idle" | "testing" | "ok" | "error";

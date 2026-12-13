@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { apiKeyMiddleware } from "./apiKeyMiddleware";
+import { apiKeyMiddleware } from "./apiKeyMiddleware.ts";
 
 describe("apiKeyMiddleware", () => {
   it("should pass through request unchanged when no x-api-key header", () => {

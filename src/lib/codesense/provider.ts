@@ -1,12 +1,12 @@
-import { buildMessages } from "./prompts";
-import { budgetText, estimateTokens, insertCursorMarker } from "./snippet";
+import { buildMessages } from "./prompts.ts";
+import { budgetText, estimateTokens, insertCursorMarker } from "./snippet.ts";
 import {
   MAX_INPUT_TOKENS,
   MAX_OUTPUT_TOKENS,
   type CodesenseRequest,
   type GatewayError,
   type Mode,
-} from "./types";
+} from "./types.ts";
 
 const MODEL = "grok-4.5";
 

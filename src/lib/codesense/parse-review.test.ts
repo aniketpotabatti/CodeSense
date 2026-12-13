@@ -46,12 +46,20 @@ describe("parseReview", () => {
     assert.equal(parsed!.risks.length, 2);
   });
 
+  it("preserves critical findings", () => {
+    const result = parseReview(JSON.stringify({
+      summary: "s", walkthrough: "w", refactor: null,
+      risks: [{ line: 1, severity: "critical", msg: "x" }],
+    }));
+    assert.equal(result?.risks[0].severity, "critical");
+  });
+
   it("coerces an unknown severity to medium", () => {
     const parsed = parseReview(
       JSON.stringify({
         summary: "s",
         walkthrough: "w",
-        risks: [{ line: 1, severity: "critical", msg: "x" }],
+        risks: [{ line: 1, severity: "unknown", msg: "x" }],
         refactor: null,
       }),
     );
