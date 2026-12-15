@@ -439,7 +439,7 @@ test("filters non-document paths", () => {
   assert.equal(isDocumentPath("/"), true);
   assert.equal(isDocumentPath("/app"), true);
   assert.equal(isDocumentPath("/api/thing"), false);
-  assert.equal(isDocumentPath("/__grok/install/styles.css"), false);
+  assert.equal(isDocumentPath("/apple-touch-icon.png"), false);
   assert.equal(isDocumentPath("/logo.png"), false);
 });
 
@@ -449,20 +449,23 @@ test("strips install params from the app link", () => {
 });
 
 test("names the install page from host slug", () => {
-  assert.equal(appNameFromHost("localhost:8080"), "Grok App");
-  assert.equal(appNameFromHost("172.17.154.217:8080"), "Grok App");
+  assert.equal(appNameFromHost("localhost:8080"), "CodeSense");
+  assert.equal(appNameFromHost("172.17.154.217:8080"), "CodeSense");
   assert.equal(appNameFromHost("wild-race.grok.me"), "Wild Race");
 });
 
 test("rejects hosts that are not plain slugs", () => {
-  assert.equal(appNameFromHost("<script>alert(1)</script>"), "Grok App");
-  assert.equal(appNameFromHost('"><img src=x onerror=1>.grok.me'), "Grok App");
+  assert.equal(appNameFromHost("<script>alert(1)</script>"), "CodeSense");
+  assert.equal(appNameFromHost('"><img src=x onerror=1>.grok.me'), "CodeSense");
 });
 
 test("renders install page markup", () => {
   const html = renderInstallPage("wild-race.grok.me", "/?install=1&platform=ios");
   assert.match(html, /Add Wild Race to your/);
-  assert.match(html, /\/__grok\/install\/styles\.css/);
+  assert.ok(html.includes('href="/manifest.webmanifest"'));
+  assert.ok(html.includes('href="/apple-touch-icon.png"'));
+  assert.match(html, /Add to Home Screen/);
+  assert.match(html, /Powered by Grok/);
   assert.match(html, /href="\/"/);
   assert.equal(html.includes("{{APP_NAME}}"), false);
   assert.equal(html.includes("{{APP_URL}}"), false);
@@ -477,7 +480,7 @@ test("renders the manifest with the per-app name", () => {
   const manifest = JSON.parse(renderWebManifest("wild-race.grok.me"));
   assert.equal(manifest.name, "Wild Race");
   assert.equal(manifest.short_name, "Wild Race");
-  assert.equal(manifest.icons[0].src, "/__grok/icon-180.png");
+  assert.equal(manifest.icons[0].src, "/apple-touch-icon.png");
 });
 
 // Tripwires: the deployed-app path only works if Nitro scans server/ — an
@@ -494,8 +497,9 @@ test("nitro middleware and its bundled assets exist", () => {
   assert.match(middleware, /install-page\.html\?raw/);
   assert.match(middleware, /virtual:grok-og-identity/);
   readFileSync(join(TEMPLATE_ROOT, "scripts/install-page.html"));
-  readFileSync(join(TEMPLATE_ROOT, "public/__grok/icon-180.png"));
-  readFileSync(join(TEMPLATE_ROOT, "public/__grok/install/styles.css"));
+  const icon = readFileSync(join(TEMPLATE_ROOT, "public/apple-touch-icon.png"));
+  assert.equal(icon.readUInt32BE(16), 180);
+  assert.equal(icon.readUInt32BE(20), 180);
 });
 
 test("vite plugin bakes og identity as a virtual module", () => {
@@ -504,3 +508,16 @@ test("vite plugin bakes og identity as a virtual module", () => {
   assert.match(plugin, /snapshotOgIdentity/);
 });
 
+
+test("the install page and manifest reference available CodeSense assets", () => {
+  const html = renderInstallPage("localhost:8080", "/?install=1&platform=ios&tab=test");
+  const manifest = JSON.parse(renderWebManifest("localhost:8080"));
+  assert.equal(manifest.name, "CodeSense");
+  assert.ok(html.includes('href="/?tab=test"'));
+  const assets = new Set(manifest.icons.map((icon) => icon.src));
+  for (const [, path] of html.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
+    if (path !== "/manifest.webmanifest" && !path.startsWith("/?")) assets.add(path);
+  }
+  assert.deepEqual([...assets].sort(), ["/apple-touch-icon.png", "/favicon.svg"]);
+  for (const path of assets) assert.ok(readFileSync(join(TEMPLATE_ROOT, "public", path)).length);
+});

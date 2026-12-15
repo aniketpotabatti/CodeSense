@@ -1,0 +1,4 @@
+interface:
+  display_name: "CodeSense UI"
+  short_description: "Polish CodeSense controls, themes and responsive layouts"
+  default_prompt: "Use $design-ui to help with CodeSense UI in this repository."

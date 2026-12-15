@@ -1,0 +1,4 @@
+interface:
+  display_name: "CodeSense MLOps"
+  short_description: "Plan evaluation, observability and model rollouts"
+  default_prompt: "Use $mlops to help with CodeSense MLOps in this repository."

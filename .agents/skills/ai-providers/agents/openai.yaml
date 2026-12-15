@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI Providers"
+  short_description: "Change provider detection, keys or streaming adapters"
+  default_prompt: "Use $ai-providers to help with AI Providers in this repository."

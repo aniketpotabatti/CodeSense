@@ -26,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - None
 
 
+## [0.5.6] - 2026-12-15
+
+### Changed
+- Replaced the bundled installation graphics with a lightweight iOS guide and a CodeSense home screen icon. Existing manifest URLs remain available.
+
+### Fixed
+- Included the missing default configuration, documentation, editor screenshot, contributor skills and GitHub verification workflow in the repository.
+- Added a check for missing local README links and images so clean builds catch incomplete releases.
+
 ## [0.5.5] - 2026-12-13
 
 ### Added

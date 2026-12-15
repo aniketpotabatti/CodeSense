@@ -1,0 +1,36 @@
+name: Verify CodeSense release
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Verify version and changelog
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          import assert from "node:assert/strict";
+          const version = JSON.parse(readFileSync("package.json", "utf8")).version;
+          const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+          assert.equal(lock.version, version);
+          assert.equal(lock.packages[""].version, version);
+          if (process.env.GITHUB_REF_TYPE === "tag") assert.equal(process.env.GITHUB_REF_NAME, "v" + version);
+          assert.ok(readFileSync("CHANGELOG.md", "utf8").includes("## [" + version + "] - "));
+          NODE
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build

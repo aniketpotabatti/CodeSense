@@ -1,0 +1,4 @@
+interface:
+  display_name: "CodeSense Testing"
+  short_description: "Diagnose tests, browser checks and clean builds"
+  default_prompt: "Use $testing to help with CodeSense Testing in this repository."

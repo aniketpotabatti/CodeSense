@@ -1,0 +1,4 @@
+interface:
+  display_name: "Release Management"
+  short_description: "Prepare releases and audit staged files and versions"
+  default_prompt: "Use $release-management to help with Release Management in this repository."

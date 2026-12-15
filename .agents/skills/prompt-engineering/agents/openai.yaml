@@ -1,0 +1,4 @@
+interface:
+  display_name: "Prompt Engineering"
+  short_description: "Revise prompts, context limits and output schemas"
+  default_prompt: "Use $prompt-engineering to help with Prompt Engineering in this repository."

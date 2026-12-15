@@ -1,0 +1,4 @@
+interface:
+  display_name: "CodeSense Architecture"
+  short_description: "Trace changes across the editor, store and API gateway"
+  default_prompt: "Use $codesense-architecture to help with CodeSense Architecture in this repository."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Monaco Editor"
+  short_description: "Change editor models, completions and diff handling"
+  default_prompt: "Use $monaco-editor to help with Monaco Editor in this repository."
