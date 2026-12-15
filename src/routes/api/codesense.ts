@@ -68,6 +68,7 @@ export const Route = createFileRoute("/api/codesense")({
         const validatedRequest = new Request(modifiedRequest.url, {
           method: "POST",
           headers: Object.fromEntries(modifiedRequest.headers.entries()),
+          signal: modifiedRequest.signal,
           body: JSON.stringify(body),
         });
 

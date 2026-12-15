@@ -59,6 +59,10 @@ try {
   await button("Apply selected").click();
   const after = "export " + before;
   assert.equal(await read(), after);
+  await button("Undo").click();
+  assert.equal(await read(), before);
+  await press("Control+y");
+  assert.equal(await read(), after);
   await tab(/graph.py/).click();
   await tab(/retry.ts/).click();
   await press("Control+z");

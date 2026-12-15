@@ -159,8 +159,11 @@ export function MonacoPane() {
       if (selectTimer.current) window.clearTimeout(selectTimer.current);
       const trimmed = text.trim();
       if (trimmed.length < 8 || trimmed === lastSelection.current) return;
-      const wait = useCodesense.getState().settings.debounceMs;
+      const { settings, explain } = useCodesense.getState();
+      const wait = settings.debounceMs;
       selectTimer.current = window.setTimeout(() => {
+        // A manual explanation (even one already cancelled) supersedes this pending selection.
+        if (useCodesense.getState().explain !== explain) return;
         lastSelection.current = trimmed;
         void useCodesense.getState().runExplain("select");
       }, wait);

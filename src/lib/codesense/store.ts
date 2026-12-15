@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import {
   DEFAULT_SETTINGS,
   type ContextFile,
+  type CodesenseRequest,
   type FileTab,
   type ParsedReview,
   type ParsedTest,
@@ -30,6 +31,10 @@ import type { editor as MonacoEditor } from "monaco-editor";
 
 export type Insight = {
   source?: FileTab;
+  input?: CodesenseRequest;
+  scope?: string;
+  retryAt?: number;
+  stopped?: boolean;
   text: string;
   status: StreamStatus;
   error: string | null;
@@ -75,6 +80,8 @@ type Store = {
   markTyped: () => void;
   resetFiles: () => void;
   probeHealth: (keyOverride?: string) => Promise<void>;
+  cancelRequest: (tool: Tool) => void;
+  retryRequest: (tool: Tool) => Promise<void>;
   runExplain: (source?: "select" | "manual") => Promise<void>;
   runReview: (source?: "save" | "manual") => Promise<void>;
   runTest: (source?: "save" | "manual") => Promise<void>;
@@ -100,14 +107,10 @@ const emptyInsight = (): Insight => ({
   test: null,
 });
 
-type Tool = "explain" | "review" | "test" | "suggest";
+export type Tool = "explain" | "review" | "test" | "suggest";
 type Results = Pick<Store, Tool | "previewSource" | "suggestPreview" | "streaming">;
 const background = new Map<string, Results>();
 const requests = new Map<string, AbortController>();
-
-function resultsFor(state: Store, id: string): Results {
-  return state.activeFileId === id ? state : background.get(id)!;
-}
 
 // A tab switch changes the destination of subsequent deltas, never their owner.
 function requestFor(file: FileTab, tool: Tool, get: () => Store, set: (patch: Partial<Store>) => void) {
@@ -185,10 +188,106 @@ function errorMessage(err: unknown): string {
   return "Something went wrong.";
 }
 
-export function isRetryableClientError(code: string | undefined): boolean {
-  // Only transient gateway errors are worth retrying. INVALID_MODE, EMPTY_SNIPPET,
-  // and TOKEN_LIMIT_EXCEEDED are 4xx client errors Ã¢â‚¬â€ retrying them never succeeds.
-  return code === "RATE_LIMITED" || code === "PROVIDER_TIMEOUT" || code === "PROVIDER_ERROR";
+function describeScope(state: Store, tool: Tool, file: FileTab) {
+  if (tool === "review" || tool === "test") return "Whole file";
+  const selection = tool === "explain" && state.selection.trim() ? state.editor?.getSelection() : null;
+  const line = selection?.startLineNumber ?? state.cursor.line;
+  const end = selection?.endLineNumber ?? line;
+  const lines = line === end ? "L" + line : "L" + line + "–" + end;
+  const symbol = computeComplexity(file.content, file.language).functions
+    .filter(f => f.startLine <= line && f.endLine >= end)
+    .sort((a, b) => b.startLine - a.startLine)[0];
+  return symbol ? symbol.name + " / " + lines : lines;
+}
+
+async function runTool(
+  get: () => Store, set: (patch: Partial<Store>) => void,
+  tool: Tool, automatic = false, retry?: Insight,
+) {
+  const state = get();
+  const file = activeFile(state);
+  const previous = state[tool];
+  if (retry && !matches(retry.source, file)) return;
+  if (previous.retryAt && previous.retryAt > Date.now()) {
+    if (!automatic) set({ panelTab: tool });
+    return;
+  }
+  const snippet = tool === "review" || tool === "test" ? file.content
+    : tool === "explain" && state.selection.trim() ? state.selection
+    : extractSnippet(file.content, state.cursor.line).snippet;
+  const input: CodesenseRequest = retry?.input ? {
+    ...retry.input, contextFiles: collectContextFiles(state),
+  } : {
+    mode: tool, snippet, language: file.language,
+    cursorLine: state.cursor.line, cursorCol: state.cursor.col,
+    contextFiles: collectContextFiles(state),
+  };
+  if (automatic && previous.status === "streaming" && matches(previous.source, file)
+    && previous.input?.snippet === input.snippet &&
+    (tool !== "explain" || previous.input.cursorLine === input.cursorLine)) return;
+
+  const { controller, update } = requestFor(file, tool, get, set);
+  const initial = { ...emptyInsight(), input, scope: retry?.scope ?? describeScope(state, tool, file) };
+  if (!input.snippet.trim() || state.aiAvailable === false) {
+    update({ panelTab: tool, [tool]: { ...initial, status: "error",
+      error: !input.snippet.trim() ? "Add code to this file before requesting analysis." : "AI unavailable." } });
+    return;
+  }
+  const startTime = performance.now();
+  let ttftMs: number | null = null;
+  let outputTokens = 0;
+  let raw = "";
+  function result(status: StreamStatus): Insight {
+    return {
+      ...initial, status, text: tool === "suggest" ? stripCompletionFences(raw) : raw,
+      review: tool === "review" ? parseReview(raw) : null,
+      test: tool === "test" ? parseTest(raw) : null,
+    };
+  }
+  update({
+    panelTab: tool, [tool]: result("streaming"),
+    streaming: { startTime, ttftMs, outputTokens, tps: null, estimatedCostUsd: null },
+  });
+  try {
+    const { remaining } = await streamCodesense(input, controller.signal, delta => {
+      raw += delta;
+      const elapsed = performance.now() - startTime;
+      ttftMs ??= Math.round(elapsed);
+      outputTokens += Math.max(1, Math.ceil(delta.length / 4));
+      update({
+        [tool]: result("streaming"),
+        streaming: {
+          startTime, ttftMs, outputTokens,
+          tps: elapsed > 0 ? Math.round(outputTokens * 10000 / elapsed) / 10 : null,
+          estimatedCostUsd: Math.round(outputTokens * 1.5) / 1000000,
+        },
+      });
+    });
+    if (controller.signal.aborted) return;
+    const done = result("done");
+    if (!done.text.trim()) throw new Error("Empty response. Retry or adjust the selected code.");
+    update({ remaining, [tool]: done });
+    if (!automatic) void get().addHistoryEntry({
+      mode: tool, language: file.language, fileId: file.id, fileName: file.name,
+      snippet: input.snippet, text: done.text, review: done.review,
+    });
+  } catch (err) {
+    if (controller.signal.aborted) return;
+    const api = err instanceof CodesenseApiError ? err : null;
+    const limited = api?.code === "RATE_LIMITED";
+    const error = limited ? "Rate limit reached. Wait before retrying."
+      : api?.code === "PROVIDER_TIMEOUT" || (err instanceof Error && err.name === "TimeoutError")
+        ? "Request timed out. Retry or select a smaller section."
+        : errorMessage(err) || "Request interrupted.";
+    update({
+      ...(limited ? { remaining: 0 } : {}),
+      [tool]: { ...result("error"), error,
+        retryAt: limited && api.retryAfter ? Date.now() + api.retryAfter : undefined },
+    });
+  } finally {
+    const key = file.id + ":" + tool;
+    if (requests.get(key) === controller) requests.delete(key);
+  }
 }
 
 export const useCodesense = create<Store>()(
@@ -295,381 +394,28 @@ export const useCodesense = create<Store>()(
       },
 
       probeHealth: async () => {
-        const health = await fetchAiHealth();
+        const health = await fetchAiHealth().catch(() => ({ available: false, model: "" }));
         set({ aiAvailable: health.available, model: health.model });
       },
 
-      runExplain: async (source = "manual") => {
+      cancelRequest: tool => {
         const state = get();
-        if (source === "select" && !state.settings.explainOnSelect) return;
-        if (state.aiAvailable === false) {
-          set({
-            panelTab: "explain",
-            explain: {
-              text: "",
-              status: "error",
-              error: "AI features are unavailable in this environment.",
-              review: null,
-              test: null,
-            },
-          });
-          return;
-        }
-        const file = activeFile(state);
-        const snippet = state.selection.trim()
-          ? state.selection
-          : extractSnippet(file.content, state.cursor.line).snippet;
-        if (!snippet.trim()) return;
-
-        const { controller, update } = requestFor(file, "explain", get, set);
-
-        const startTime = performance.now();
-        let firstDeltaTime: number | null = null;
-        let outputTokens = 0;
-
-        update({
-          panelTab: "explain",
-          explain: { text: "", status: "streaming", error: null, review: null, test: null },
-          streaming: {
-            ttftMs: null,
-            tps: null,
-            outputTokens: 0,
-            startTime,
-            estimatedCostUsd: null,
-          },
-        });
-
-        try {
-          let text = "";
-          const { remaining } = await streamCodesense(
-            {
-              mode: "explain",
-              language: file.language,
-              snippet,
-              cursorLine: state.cursor.line,
-              cursorCol: state.cursor.col,
-              contextFiles: collectContextFiles(state),
-            },
-            controller.signal,
-            (delta) => {
-              const now = performance.now();
-              if (firstDeltaTime === null) firstDeltaTime = now;
-              outputTokens += Math.max(1, Math.ceil(delta.length / 4));
-              const elapsed = (now - startTime) / 1000;
-              const tps = elapsed > 0 ? outputTokens / elapsed : null;
-              const ttftMs = firstDeltaTime ? firstDeltaTime - startTime : null;
-              const estimatedCostUsd =
-                outputTokens > 0 ? outputTokens * 0.0000015 : null;
-              text += delta;
-              update({
-                explain: {
-                  text,
-                  status: "streaming",
-                  error: null,
-                  review: null,
-                  test: null,
-                },
-                streaming: {
-                  ttftMs,
-                  tps: tps ? Math.round(tps * 10) / 10 : null,
-                  outputTokens,
-                  startTime,
-                  estimatedCostUsd: estimatedCostUsd
-                    ? Math.round(estimatedCostUsd * 1000000) / 1000000
-                    : null,
-                },
-              });
-            },
-          );
-          if (controller.signal.aborted) return;
-          update({
-            remaining,
-            explain: { text, status: "done", error: null, review: null, test: null },
-          });
-          if (source === "manual") {
-            void get().addHistoryEntry({
-              mode: "explain",
-              language: file.language,
-              fileId: file.id,
-              fileName: file.name,
-              snippet,
-              text,
-              review: null,
-            });
-          }
-        } catch (err) {
-          if (controller.signal.aborted) return;
-          const message = errorMessage(err);
-          if (err instanceof CodesenseApiError && err.code === "AI_UNAVAILABLE") {
-            update({ aiAvailable: false });
-          }
-          update({
-            remaining:
-              err instanceof CodesenseApiError && err.code === "RATE_LIMITED"
-                ? 0
-                : get().remaining,
-            explain: {
-              text: resultsFor(get(), file.id).explain.text,
-              status: "error",
-              error: message || "Explain failed.",
-              review: null,
-              test: null,
-            },
-          });
-        }
+        if (state[tool].status !== "streaming") return;
+        requests.get(state.activeFileId + ":" + tool)?.abort();
+        set({ [tool]: { ...state[tool], status: "error", stopped: true, error: "Request cancelled." } });
       },
-
-      runReview: async (source = "manual") => {
-        const state = get();
-        if (source === "save" && !state.settings.reviewOnSave) return;
-        if (state.aiAvailable === false) {
-          set({
-            panelTab: "review",
-            review: {
-              text: "",
-              status: "error",
-              error: "AI features are unavailable in this environment.",
-              review: null,
-              test: null,
-            },
-          });
-          return;
-        }
-        const file = activeFile(state);
-        if (!file.content.trim()) return;
-
-        const { controller, update } = requestFor(file, "review", get, set);
-
-        const startTime = performance.now();
-        let firstDeltaTime: number | null = null;
-        let outputTokens = 0;
-
-        update({
-          panelTab: "review",
-          review: { text: "", status: "streaming", error: null, review: null, test: null },
-          streaming: {
-            ttftMs: null,
-            tps: null,
-            outputTokens: 0,
-            startTime,
-            estimatedCostUsd: null,
-          },
-        });
-
-        try {
-          let text = "";
-          const { remaining } = await streamCodesense(
-            {
-              mode: "review",
-              language: file.language,
-              snippet: file.content,
-              cursorLine: state.cursor.line,
-              cursorCol: state.cursor.col,
-              contextFiles: collectContextFiles(state),
-            },
-            controller.signal,
-            (delta) => {
-              const now = performance.now();
-              if (firstDeltaTime === null) firstDeltaTime = now;
-              outputTokens += Math.max(1, Math.ceil(delta.length / 4));
-              const elapsed = (now - startTime) / 1000;
-              const tps = elapsed > 0 ? outputTokens / elapsed : null;
-              const ttftMs = firstDeltaTime ? firstDeltaTime - startTime : null;
-              const estimatedCostUsd =
-                outputTokens > 0 ? outputTokens * 0.0000015 : null;
-              text += delta;
-              update({
-                review: {
-                  text,
-                  status: "streaming",
-                  error: null,
-                  review: parseReview(text),
-                  test: null,
-                },
-                streaming: {
-                  ttftMs,
-                  tps: tps ? Math.round(tps * 10) / 10 : null,
-                  outputTokens,
-                  startTime,
-                  estimatedCostUsd: estimatedCostUsd
-                    ? Math.round(estimatedCostUsd * 1000000) / 1000000
-                    : null,
-                },
-              });
-            },
-          );
-          if (controller.signal.aborted) return;
-          update({
-            remaining,
-            review: {
-              text,
-              status: "done",
-              error: null,
-              review: parseReview(text),
-              test: null,
-            },
-          });
-          if (source === "manual") {
-            void get().addHistoryEntry({
-              mode: "review",
-              language: file.language,
-              fileId: file.id,
-              fileName: file.name,
-              snippet: file.content,
-              text,
-              review: parseReview(text),
-            });
-          }
-        } catch (err) {
-          if (controller.signal.aborted) return;
-          const message = errorMessage(err);
-          if (err instanceof CodesenseApiError && err.code === "AI_UNAVAILABLE") {
-            update({ aiAvailable: false });
-          }
-          update({
-            remaining:
-              err instanceof CodesenseApiError && err.code === "RATE_LIMITED"
-                ? 0
-                : get().remaining,
-            review: {
-              text: resultsFor(get(), file.id).review.text,
-              status: "error",
-              error: message || "Review failed.",
-              review: resultsFor(get(), file.id).review.review,
-              test: null,
-            },
-          });
-        }
+      retryRequest: tool => runTool(get, set, tool, false, get()[tool]),
+      runExplain: async source => {
+        if (source === "select" && !get().settings.explainOnSelect) return;
+        await runTool(get, set, "explain", source === "select");
       },
-
-      runTest: async (source = "manual") => {
-        const state = get();
-        if (source === "save" && !state.settings.testOnSave) return;
-        if (state.aiAvailable === false) {
-          set({
-            panelTab: "test",
-            test: {
-              text: "",
-              status: "error",
-              error: "AI features are unavailable in this environment.",
-              review: null,
-              test: null,
-            },
-          });
-          return;
-        }
-        const file = activeFile(state);
-        if (!file.content.trim()) return;
-
-        const { controller, update } = requestFor(file, "test", get, set);
-
-        const startTime = performance.now();
-        let firstDeltaTime: number | null = null;
-        let outputTokens = 0;
-
-        update({
-          panelTab: "test",
-          test: {
-            text: "",
-            status: "streaming",
-            error: null,
-            review: null,
-            test: null,
-          },
-          streaming: {
-            ttftMs: null,
-            tps: null,
-            outputTokens: 0,
-            startTime,
-            estimatedCostUsd: null,
-          },
-        });
-
-        try {
-          let text = "";
-          const { remaining } = await streamCodesense(
-            {
-              mode: "test",
-              language: file.language,
-              snippet: file.content,
-              cursorLine: state.cursor.line,
-              cursorCol: state.cursor.col,
-              contextFiles: collectContextFiles(state),
-            },
-            controller.signal,
-            (delta) => {
-              const now = performance.now();
-              if (firstDeltaTime === null) firstDeltaTime = now;
-              outputTokens += Math.max(1, Math.ceil(delta.length / 4));
-              const elapsed = (now - startTime) / 1000;
-              const tps = elapsed > 0 ? outputTokens / elapsed : null;
-              const ttftMs = firstDeltaTime ? firstDeltaTime - startTime : null;
-              const estimatedCostUsd =
-                outputTokens > 0 ? outputTokens * 0.0000015 : null;
-              text += delta;
-              update({
-                test: {
-                  text,
-                  status: "streaming",
-                  error: null,
-                  review: null,
-                  test: null,
-                },
-                streaming: {
-                  ttftMs,
-                  tps: tps ? Math.round(tps * 10) / 10 : null,
-                  outputTokens,
-                  startTime,
-                  estimatedCostUsd: estimatedCostUsd
-                    ? Math.round(estimatedCostUsd * 1000000) / 1000000
-                    : null,
-                },
-              });
-            },
-          );
-          if (controller.signal.aborted) return;
-          const parsed = parseTest(text);
-          update({
-            remaining,
-            test: {
-              text,
-              status: "done",
-              error: null,
-              review: null,
-              test: parsed,
-            },
-          });
-          if (source === "manual") {
-            void get().addHistoryEntry({
-              mode: "test",
-              language: file.language,
-              fileId: file.id,
-              fileName: file.name,
-              snippet: file.content,
-              text,
-              review: null,
-            });
-          }
-        } catch (err) {
-          if (controller.signal.aborted) return;
-          const message = errorMessage(err);
-          if (err instanceof CodesenseApiError && err.code === "AI_UNAVAILABLE") {
-            update({ aiAvailable: false });
-          }
-          update({
-            remaining:
-              err instanceof CodesenseApiError && err.code === "RATE_LIMITED"
-                ? 0
-                : get().remaining,
-            test: {
-              text: resultsFor(get(), file.id).test.text,
-              status: "error",
-              error: message || "Test generation failed.",
-              review: null,
-              test: resultsFor(get(), file.id).test.test,
-            },
-          });
-        }
+      runReview: async source => {
+        if (source === "save" && !get().settings.reviewOnSave) return;
+        await runTool(get, set, "review", source === "save");
+      },
+      runTest: async source => {
+        if (source === "save" && !get().settings.testOnSave) return;
+        await runTool(get, set, "test", source === "save");
       },
 
       runComplexity: async () => {
@@ -697,138 +443,7 @@ export const useCodesense = create<Store>()(
         }
       },
 
-      runSuggestTab: async () => {
-        const state = get();
-        if (state.aiAvailable === false) {
-          set({
-            panelTab: "suggest",
-            suggest: {
-              text: "",
-              status: "error",
-              error: "AI features are unavailable in this environment.",
-              review: null,
-              test: null,
-            },
-          });
-          return;
-        }
-        const file = activeFile(state);
-        const { snippet } = extractSnippet(file.content, state.cursor.line);
-        if (!snippet.trim()) return;
-
-        const { controller, update } = requestFor(file, "suggest", get, set);
-
-        const startTime = performance.now();
-        let firstDeltaTime: number | null = null;
-        let outputTokens = 0;
-
-        update({
-          panelTab: "suggest",
-          suggest: {
-            text: "",
-            status: "streaming",
-            error: null,
-            review: null,
-            test: null,
-          },
-          streaming: {
-            ttftMs: null,
-            tps: null,
-            outputTokens: 0,
-            startTime,
-            estimatedCostUsd: null,
-          },
-        });
-
-        try {
-          let text = "";
-          const { remaining } = await streamCodesense(
-            {
-              mode: "suggest",
-              language: file.language,
-              snippet,
-              cursorLine: state.cursor.line,
-              cursorCol: state.cursor.col,
-              contextFiles: collectContextFiles(state),
-            },
-            controller.signal,
-            (delta) => {
-              const now = performance.now();
-              if (firstDeltaTime === null) firstDeltaTime = now;
-              outputTokens += Math.max(1, Math.ceil(delta.length / 4));
-              const elapsed = (now - startTime) / 1000;
-              const tps = elapsed > 0 ? outputTokens / elapsed : null;
-              const ttftMs = firstDeltaTime ? firstDeltaTime - startTime : null;
-              const estimatedCostUsd =
-                outputTokens > 0 ? outputTokens * 0.0000015 : null;
-              text += delta;
-              const cleaned = stripCompletionFences(text);
-              update({
-                suggest: {
-                  text: cleaned,
-                  status: "streaming",
-                  error: null,
-                  review: null,
-                  test: null,
-                },
-                streaming: {
-                  ttftMs,
-                  tps: tps ? Math.round(tps * 10) / 10 : null,
-                  outputTokens,
-                  startTime,
-                  estimatedCostUsd: estimatedCostUsd
-                    ? Math.round(estimatedCostUsd * 1000000) / 1000000
-                    : null,
-                },
-              });
-            },
-          );
-          if (controller.signal.aborted) return;
-
-          const cleaned = stripCompletionFences(text);
-          update({
-            remaining,
-            suggest: {
-              text: cleaned,
-              status: "done",
-              error: null,
-              review: null,
-              test: null,
-            },
-          });
-
-          if (cleaned.trim()) {
-            get().addHistoryEntry({
-              mode: "suggest",
-              language: file.language,
-              fileId: file.id,
-              fileName: file.name,
-              snippet,
-              text: cleaned,
-              review: null,
-            });
-          }
-        } catch (err) {
-          if (controller.signal.aborted) return;
-          const message = errorMessage(err);
-          if (err instanceof CodesenseApiError && err.code === "AI_UNAVAILABLE") {
-            update({ aiAvailable: false });
-          }
-          update({
-            remaining:
-              err instanceof CodesenseApiError && err.code === "RATE_LIMITED"
-                ? 0
-                : get().remaining,
-            suggest: {
-              text: resultsFor(get(), file.id).suggest.text,
-              status: "error",
-              error: message || "Code suggestion failed.",
-              review: null,
-              test: null,
-            },
-          });
-        }
-      },
+      runSuggestTab: () => runTool(get, set, "suggest"),
 
       runSuggest: async (signal) => {
         const state = get();
@@ -882,6 +497,23 @@ export const useCodesense = create<Store>()(
         const applied = editor.executeEdits("codesense", [{ range: model.getFullModelRange(), text: content }]);
         editor.pushUndoStop();
         editor.focus();
+        if (applied) {
+          const version = model.getAlternativeVersionId();
+          toast.success(label === "Before restore" ? "Version restored" : "Edit applied", {
+            action: {
+              label: "Undo",
+              onClick: () => {
+                if (get().editor !== editor || editor.getModel() !== model ||
+                    model.getAlternativeVersionId() !== version || !model.canUndo()) {
+                  toast.info("The editor changed. Use File versions to restore the earlier draft.");
+                  return;
+                }
+                editor.trigger("codesense", "undo", null);
+                editor.focus();
+              },
+            },
+          });
+        }
         return applied;
       },
 

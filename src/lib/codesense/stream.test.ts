@@ -98,3 +98,32 @@ describe("stream", () => {
     });
   });
 });
+
+describe("stream recovery", () => {
+  it("retains partial output without replay when the connection ends early", async t => {
+    const fetch = t.mock.method(globalThis, "fetch", async () => sseBody(["first"], false));
+    const parts: string[] = [];
+    await assert.rejects(streamCodesense(makeRequest(), new AbortController().signal, part => parts.push(part)), /interrupted/);
+    assert.deepEqual(parts, ["first"]);
+    assert.equal(fetch.mock.callCount(), 1);
+  });
+
+  it("respects millisecond gateway delays and seconds in Retry-After", async t => {
+    const delays = [1250, undefined];
+    const fetch = t.mock.method(globalThis, "fetch", async () => new Response(
+      JSON.stringify({ error: "RATE_LIMITED", message: "Wait", retryAfter: delays.shift() }),
+      { status: 429, headers: { "retry-after": "2" } },
+    ));
+    for (const retryAfter of [1250, 2000]) {
+      await assert.rejects(streamCodesense(makeRequest(), new AbortController().signal, () => {}),
+        { code: "RATE_LIMITED", retryAfter });
+    }
+    assert.equal(fetch.mock.callCount(), 2);
+  });
+
+  it("does not fetch when cancelled before dispatch", async t => {
+    const fetch = t.mock.method(globalThis, "fetch", async () => sseBody([]));
+    await assert.rejects(streamCodesense(makeRequest(), AbortSignal.abort(), () => {}), { name: "AbortError" });
+    assert.equal(fetch.mock.callCount(), 0);
+  });
+});

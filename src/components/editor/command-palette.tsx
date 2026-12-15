@@ -112,10 +112,10 @@ export function CommandPalette() {
     <>
       <button
         type="button"
-        aria-label="Open command palette (Cmd+K)"
+        aria-label="Open command palette (Ctrl/Cmd+K)"
         className="relative inline-flex items-center justify-center rounded-md size-11 bg-transparent text-muted hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         onClick={() => setOpen(true)}
-        title="Command palette (Cmd+K)"
+        title="Command palette (Ctrl/Cmd+K)"
       >
         <Search className="size-4" />
         <span className="sr-only">Command palette</span>

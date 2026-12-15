@@ -8,6 +8,7 @@ import type { ParsedReview, ParsedTest, ReviewRisk, ReviewSeverity, StreamStatus
 import { getActiveFile, useCodesense } from "@/lib/codesense/store";
 import type { ComplexityReport } from "@/lib/codesense/complexity";
 import { auditSecurity } from "@/lib/codesense/security-audit";
+import { RequestFeedback } from "./request-feedback";
 import { Markdown } from "./markdown";
 import { matches, replacement } from "@/lib/codesense/editing";
 import { RefactorDiffDialog } from "./refactor-diff-dialog";
@@ -149,6 +150,7 @@ export function InsightPanel() {
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="px-4 py-4">
+          {active && panelTab !== "complexity" && <RequestFeedback tool={panelTab} insight={active} />}
           {active?.source && !matches(active.source, file) && (
             <div role="status" className="mb-3 rounded-md border border-border p-3 text-sm">
               Outdated · Source changed since this request.
@@ -166,9 +168,10 @@ export function InsightPanel() {
               icon={<PauseCircle className="size-5" />}
               title="AI is paused"
               body="The model gateway is not accepting requests right now. You can still edit, switch files, and save locally."
+              action={<Button size="sm" onClick={() => void useCodesense.getState().probeHealth()}>Check connection</Button>}
               muted
             />
-          ) : panelTab === "explain" ? (
+          ) : busy && !active?.text ? null : panelTab === "explain" ? (
             <ExplainBody insight={explain} />
           ) : panelTab === "review" ? (
             <ReviewBody insight={review} />
@@ -246,6 +249,7 @@ function CopyButton({ text, disabled }: { text: string; disabled: boolean }) {
       className="ml-auto"
       disabled={disabled}
       aria-label="Copy insight"
+      title={copied ? "Copied" : "Copy insight"}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -308,7 +312,7 @@ function SuggestBody({
             Trigger completion
           </Button>
         }
-        keybinding="Ctrl/Cmd+K"
+
       />
     );
   }
@@ -329,12 +333,6 @@ function SuggestBody({
           Regenerate
         </Button>
       </div>
-
-      {insight.status === "streaming" && !insight.text && (
-        <p className="shimmer bg-clip-text text-sm text-muted">
-          Generating completion...
-        </p>
-      )}
 
       {insight.text && (
         <div className="flex flex-col gap-3">
@@ -359,10 +357,6 @@ function SuggestBody({
           </div>
         </div>
       )}
-
-      {insight.error && (
-        <p className="mt-2 text-sm text-destructive">{insight.error}</p>
-      )}
     </div>
   );
 }
@@ -378,23 +372,18 @@ function ExplainBody({
         icon={<ScanText className="size-5" />}
         title="Waiting on a selection"
         body="Highlight a function or press Explain to describe the code around the cursor."
+        action={<Button variant="outline" size="sm" onClick={() => void useCodesense.getState().runExplain()}>Explain at cursor</Button>}
         keybinding="Ctrl/Cmd+E"
       />
     );
   }
   return (
     <div>
-      {insight.status === "streaming" && !insight.text && (
-        <p className="shimmer bg-clip-text text-sm text-muted">Reading the snippet</p>
-      )}
       {insight.text && (
         <div className="text-sm leading-relaxed text-foreground">
           <Markdown text={insight.text} />
           {insight.status === "streaming" && <span className="streaming-caret" />}
         </div>
-      )}
-      {insight.error && (
-        <p className="mt-3 text-sm text-destructive">{insight.error}</p>
       )}
     </div>
   );
@@ -477,9 +466,7 @@ function ReviewBody({
     );
   }
 
-  if (insight.status === "streaming" && !insight.text) {
-    return <p className="shimmer bg-clip-text text-sm text-muted">Reviewing the file</p>;
-  }
+
 
   const rate = (key: string, kind: "up" | "down") => {
     rateFeedback(key, kind);
@@ -495,9 +482,6 @@ function ReviewBody({
           <Markdown text={fallback} />
           {insight.status === "streaming" && <span className="streaming-caret" />}
         </div>
-        {insight.error && (
-          <p className="mt-3 text-sm text-destructive">{insight.error}</p>
-        )}
       </div>
     );
   }
@@ -554,7 +538,6 @@ function ReviewBody({
           rated={feedback[parsed.refactor.diff]}
         />
       )}
-      {insight.error && <p className="mt-3 text-sm text-destructive">{insight.error}</p>}
     </div>
   );
 }
@@ -590,9 +573,7 @@ function TestBody({
     );
   }
 
-  if (insight.status === "streaming" && !insight.text) {
-    return <p className="shimmer bg-clip-text text-sm text-muted">Generating tests</p>;
-  }
+
 
   const rate = (key: string, kind: "up" | "down") => {
     rateFeedback(key, kind);
@@ -608,7 +589,6 @@ function TestBody({
           {insight.text}
           {insight.status === "streaming" && <span className="streaming-caret" />}
         </div>
-        {insight.error && <p className="mt-3 text-sm text-destructive">{insight.error}</p>}
       </div>
     );
   }
@@ -655,7 +635,6 @@ function TestBody({
           <ThumbButton kind="down" active={rated === "down"} onClick={() => rate(parsed.code, "down")} />
         </div>
       </section>
-      {insight.error && <p className="mt-3 text-sm text-destructive">{insight.error}</p>}
     </div>
   );
 }
@@ -741,7 +720,7 @@ function RefactorBlock({
           onApply={content => {
             if (applyEdit(source, content, "Before refactor")) {
               setDiffOpen(false);
-              toast.success("Refactor applied");
+
             }
           }}
         />

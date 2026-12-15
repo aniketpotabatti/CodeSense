@@ -19,26 +19,6 @@ export function isGatewayError(value: unknown): value is GatewayError {
   return typeof rec.error === "string" && typeof rec.message === "string";
 }
 
-const RETRYABLE_CODES: GatewayError["error"][] = [
-  "RATE_LIMITED",
-  "PROVIDER_TIMEOUT",
-  "PROVIDER_ERROR",
-];
-
-void RETRYABLE_CODES;
-
-const MAX_RETRIES = 3;
-const BASE_BACKOFF_MS = 1000;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function backoffMs(attempt: number, retryAfter?: number): number {
-  if (retryAfter) return retryAfter * 1000;
-  return BASE_BACKOFF_MS * Math.pow(2, attempt);
-}
-
 /** Retrieve the active user key from localStorage/crypto for request headers. */
 export async function getClientKeyHeaders(storedCipherOrPlain?: string): Promise<Record<string, string>> {
   if (typeof window === "undefined") return {};
@@ -70,64 +50,10 @@ export async function streamCodesense(
   signal: AbortSignal,
   onDelta: (delta: string) => void,
 ): Promise<{ remaining: number | null }> {
-  let lastError: unknown = null;
-
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-
-    try {
-      return await attemptStream(body, signal, onDelta, attempt);
-    } catch (err) {
-      lastError = err;
-
-      if (err instanceof CodesenseApiError) {
-        if (
-          err.code === "RATE_LIMITED" &&
-          attempt < MAX_RETRIES
-        ) {
-          const delay = backoffMs(attempt, err.retryAfter);
-          await sleep(delay);
-          continue;
-        }
-        if (
-          err.code === "PROVIDER_TIMEOUT" &&
-          attempt < MAX_RETRIES
-        ) {
-          const delay = backoffMs(attempt);
-          await sleep(delay);
-          continue;
-        }
-        if (
-          err.code === "PROVIDER_ERROR" &&
-          attempt < MAX_RETRIES
-        ) {
-          const delay = backoffMs(attempt);
-          await sleep(delay);
-          continue;
-        }
-        throw err;
-      }
-
-      if (attempt < MAX_RETRIES) {
-        const delay = backoffMs(attempt);
-        await sleep(delay);
-        continue;
-      }
-      throw err;
-    }
-  }
-
-  throw lastError;
-}
-
-async function attemptStream(
-  body: CodesenseRequest,
-  signal: AbortSignal,
-  onDelta: (delta: string) => void,
-  _attempt: number,
-): Promise<{ remaining: number | null }> {
+  signal.throwIfAborted();
   const keyHeaders = await getClientKeyHeaders();
 
+  signal.throwIfAborted();
   const res = await fetch("/api/codesense", {
     method: "POST",
     headers: {
@@ -147,6 +73,13 @@ async function attemptStream(
       parsed = await res.json();
     } catch {
       parsed = null;
+    }
+    if (res.status === 429) {
+      const seconds = Number(res.headers.get("Retry-After"));
+      throw new CodesenseApiError({
+        error: "RATE_LIMITED", message: "Too many requests.",
+        retryAfter: (isGatewayError(parsed) && parsed.retryAfter) || seconds * 1000 || undefined,
+      });
     }
     if (isGatewayError(parsed)) throw new CodesenseApiError(parsed);
     throw new CodesenseApiError({
@@ -170,7 +103,7 @@ async function attemptStream(
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
-    const parts = buffer.split("\n\n");
+    const parts = buffer.split(/\r?\n\r?\n/);
     buffer = parts.pop() ?? "";
     for (const part of parts) {
       const line = part
@@ -198,7 +131,7 @@ async function attemptStream(
     }
   }
 
-  return { remaining };
+  throw new Error("Response interrupted. Retry to start a fresh response.");
 }
 
 export async function fetchAiHealth(apiKeyCipherOrPlain?: string): Promise<{

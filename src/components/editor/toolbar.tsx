@@ -92,7 +92,7 @@ export function Toolbar() {
               <span className="sr-only lg:not-sr-only">Review</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Review the current file (Ctrl/Cmd+S)</TooltipContent>
+          <TooltipContent>Review the current file{settings.reviewOnSave && " (Ctrl/Cmd+S)"}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -107,7 +107,7 @@ export function Toolbar() {
               <span className="sr-only lg:not-sr-only">Suggest</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Generate code completion at cursor</TooltipContent>
+          <TooltipContent>Generate completion at cursor · Tab accepts inline suggestions</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -121,7 +121,7 @@ export function Toolbar() {
               <span className="sr-only lg:not-sr-only">Test</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Generate unit tests for the current file</TooltipContent>
+          <TooltipContent>Generate unit tests{settings.testOnSave && " (Ctrl/Cmd+S)"}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>

@@ -9,7 +9,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { MarkdownStyles } from "./markdown";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useCodesense } from "@/lib/codesense/store";
-import { Content as SheetContent, Root as Sheet } from "vaul";
+import { Drawer } from "vaul";
 
 export function AppShell() {
   const isMobile = useMediaQuery("(max-width: 767px)");
@@ -45,7 +45,7 @@ export function AppShell() {
             </Panel>
             {!isMobile && (
               <>
-                <Separator className="codesense-handle" />
+                <Separator className="codesense-handle" aria-label="Resize editor and insights" title="Resize with Left and Right arrows, Home or End" />
                 <Panel
                   id="insight"
                   defaultSize="36%"
@@ -60,23 +60,23 @@ export function AppShell() {
         {isMobile ? (
           <>
             <StatusBar openInsight={() => setInsightOpen(true)} />
-            <Sheet
-              open={insightOpen}
-              onOpenChange={setInsightOpen}
-              direction="bottom"
-              snapPoints={[40, 100]}
-            >
-              <SheetContent className="min-h-[30vh]">
-                <div className="flex items-center justify-between border-b border-border px-5 py-4">
-                  <span className="text-sm font-semibold tracking-tight">
-                    Insights
-                  </span>
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-                  <InsightPanel />
-                </div>
-              </SheetContent>
-            </Sheet>
+            <Drawer.Root open={insightOpen} onOpenChange={setInsightOpen}>
+              <Drawer.Portal>
+                <Drawer.Overlay className="fixed inset-0 z-40 bg-background/70" />
+                <Drawer.Content
+                  aria-describedby={undefined}
+                  className="fixed inset-x-0 bottom-0 z-50 flex h-[85dvh] flex-col rounded-t-xl border border-border bg-surface pb-[env(safe-area-inset-bottom)]"
+                >
+                  <div className="flex items-center justify-between border-b border-border px-4">
+                    <Drawer.Title className="text-sm font-semibold">Insights</Drawer.Title>
+                    <Drawer.Close className="min-h-11 px-2 text-sm">Close</Drawer.Close>
+                  </div>
+                  <div className="min-h-0 flex-1">
+                    <InsightPanel />
+                  </div>
+                </Drawer.Content>
+              </Drawer.Portal>
+            </Drawer.Root>
           </>
         ) : (
           <StatusBar />

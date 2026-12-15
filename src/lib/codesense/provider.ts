@@ -152,17 +152,21 @@ function createDemoStream(
   signal: AbortSignal,
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
+  let cancelled = false;
   return new ReadableStream({
+    cancel() { cancelled = true; },
     async start(controller) {
       const emit = (payload: string) => {
-        controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+        if (!cancelled) controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
       };
       const words = text.split(/(\s+)/);
       for (const word of words) {
+        if (cancelled) return;
         if (signal.aborted) break;
         emit(JSON.stringify({ delta: word }));
         await new Promise((r) => setTimeout(r, 20));
       }
+      if (cancelled) return;
       emit("[DONE]");
       controller.close();
     },
@@ -292,8 +296,7 @@ export async function handleCodesense(
 
   if (!upstream.ok || !upstream.body) {
     let detail = `${PROVIDER_LABELS[provider] || provider} API error ${upstream.status}`;
-    let code: GatewayError["error"] = "PROVIDER_ERROR";
-    let status = 502;
+
     try {
       const failed = (await upstream.json()) as {
         code?: string;
@@ -308,14 +311,17 @@ export async function handleCodesense(
       if (upstream.status === 401 || upstream.status === 403) {
         detail = "Invalid or inactive API key. Check your API key in Settings.";
       }
-      if (upstream.status === 429) {
-        code = "RATE_LIMITED";
-        status = 429;
-      }
+
     } catch {
       // Body not JSON
     }
-    return jsonError({ error: code, message: detail }, status);
+    if (upstream.status === 429) {
+      const header = upstream.headers.get("Retry-After");
+      const delay = header ? (Number(header) * 1000 || Date.parse(header) - Date.now()) : 0;
+      const retryAfter = Number.isFinite(delay) && delay > 0 ? delay : undefined;
+      return jsonError({ error: "RATE_LIMITED", message: detail, retryAfter }, 429, retryAfter);
+    }
+    return jsonError({ error: "PROVIDER_ERROR", message: detail }, 502);
   }
 
   let stream: ReadableStream<Uint8Array>;
@@ -437,17 +443,18 @@ function mapOpenAiStream(
   const encoder = new TextEncoder();
   let buffer = "";
   let sentDone = false;
+  let cancelled = false;
+  const reader = upstream.getReader();
 
   return new ReadableStream({
     async start(controller) {
-      const reader = upstream.getReader();
       const abort = () => {
-        void reader.cancel();
+        void reader.cancel().catch(() => undefined);
       };
       signal.addEventListener("abort", abort, { once: true });
 
       const emit = (payload: string) => {
-        controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+        if (!cancelled) controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
       };
 
       try {
@@ -481,7 +488,7 @@ function mapOpenAiStream(
           }
         }
         if (!sentDone) emit("[DONE]");
-        controller.close();
+        if (!cancelled) controller.close();
       } catch (err) {
         const timedOut = signal.aborted;
         emit(
@@ -495,13 +502,14 @@ function mapOpenAiStream(
           }),
         );
         if (!sentDone) emit("[DONE]");
-        controller.close();
+        if (!cancelled) controller.close();
       } finally {
         signal.removeEventListener("abort", abort);
       }
     },
     cancel() {
-      void upstream.cancel();
+      cancelled = true;
+      return reader.cancel();
     },
   });
 }
@@ -514,17 +522,18 @@ function mapGeminiStream(
   const encoder = new TextEncoder();
   let buffer = "";
   let sentDone = false;
+  let cancelled = false;
+  const reader = upstream.getReader();
 
   return new ReadableStream({
     async start(controller) {
-      const reader = upstream.getReader();
       const abort = () => {
-        void reader.cancel();
+        void reader.cancel().catch(() => undefined);
       };
       signal.addEventListener("abort", abort, { once: true });
 
       const emit = (payload: string) => {
-        controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+        if (!cancelled) controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
       };
 
       try {
@@ -574,7 +583,7 @@ function mapGeminiStream(
           emit("[DONE]");
           sentDone = true;
         }
-        controller.close();
+        if (!cancelled) controller.close();
       } catch (err) {
         const timedOut = signal.aborted;
         emit(
@@ -588,13 +597,14 @@ function mapGeminiStream(
           }),
         );
         if (!sentDone) emit("[DONE]");
-        controller.close();
+        if (!cancelled) controller.close();
       } finally {
         signal.removeEventListener("abort", abort);
       }
     },
     cancel() {
-      void upstream.cancel();
+      cancelled = true;
+      return reader.cancel();
     },
   });
 }
@@ -607,17 +617,18 @@ function mapAnthropicStream(
   const encoder = new TextEncoder();
   let buffer = "";
   let sentDone = false;
+  let cancelled = false;
+  const reader = upstream.getReader();
 
   return new ReadableStream({
     async start(controller) {
-      const reader = upstream.getReader();
       const abort = () => {
-        void reader.cancel();
+        void reader.cancel().catch(() => undefined);
       };
       signal.addEventListener("abort", abort, { once: true });
 
       const emit = (payload: string) => {
-        controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+        if (!cancelled) controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
       };
 
       try {
@@ -656,7 +667,7 @@ function mapAnthropicStream(
           emit("[DONE]");
           sentDone = true;
         }
-        controller.close();
+        if (!cancelled) controller.close();
       } catch (err) {
         const timedOut = signal.aborted;
         emit(
@@ -670,13 +681,14 @@ function mapAnthropicStream(
           }),
         );
         if (!sentDone) emit("[DONE]");
-        controller.close();
+        if (!cancelled) controller.close();
       } finally {
         signal.removeEventListener("abort", abort);
       }
     },
     cancel() {
-      void upstream.cancel();
+      cancelled = true;
+      return reader.cancel();
     },
   });
 }

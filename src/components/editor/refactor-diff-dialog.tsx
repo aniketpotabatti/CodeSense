@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { History } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { getActiveFile, useCodesense } from "@/lib/codesense/store";
@@ -11,11 +11,19 @@ function Comparison({ title, onClose, children }: {
   onClose: () => void;
   children: ReactNode;
 }) {
+  const opener = useRef<HTMLElement | null>(null);
   return (
     <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[94vw] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-border bg-surface p-4 shadow-xl">
+        <Dialog.Content onOpenAutoFocus={() => {
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }} onCloseAutoFocus={event => {
+          event.preventDefault();
+          const button = opener.current;
+          if (button?.isConnected && button !== document.body && !button.matches(":disabled")) button.focus();
+          else useCodesense.getState().editor?.focus();
+        }} className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[94vw] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-border bg-surface p-4 shadow-xl">
           <Dialog.Title className="font-semibold">{title}</Dialog.Title>
           {children}
         </Dialog.Content>
@@ -133,7 +141,7 @@ export function Versions() {
               onClick={() => {
                 if (applyEdit(file, modified, "Before restore")) {
                   setItems(null);
-                  toast.success("Version restored");
+
                 }
               }}>Restore version</Button>}
           </div>

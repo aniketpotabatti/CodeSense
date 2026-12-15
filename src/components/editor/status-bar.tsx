@@ -1,10 +1,11 @@
+import { useMemo } from "react";
 import { ListChecks } from "lucide-react";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { estimateTokens, extractSnippet } from "@/lib/codesense/snippet";
 import {
   getActiveFile,
   useCodesense,
-  type Insight,
+
 } from "@/lib/codesense/store";
 import { cn } from "@/lib/utils";
 import { version } from "../../../package.json";
@@ -24,25 +25,32 @@ export function StatusBar({ openInsight }: { openInsight?: () => void } = {}) {
   const apiKey = useCodesense((s) => s.settings.apiKey);
   const explain = useCodesense((s) => s.explain);
   const review = useCodesense((s) => s.review);
+  const test = useCodesense(s => s.test);
+  const suggest = useCodesense(s => s.suggest);
+  const stats = useMemo(() => {
+    const bytes = new TextEncoder().encode(file.content).length;
+    return file.content.split("\n").length + " lines · " + bytes.toLocaleString("en-US") + " B";
+  }, [file.content]);
+  const selected = selection && Array.from(selection).length + " chars · " + selection.split("\n").length + " lines";
   const streaming = useCodesense((s) => s.streaming);
 
   const snippet = selection.trim()
     ? selection
     : extractSnippet(file.content, cursor.line).snippet;
   const tokens = estimateTokens(snippet);
-  const busy = explain.status === "streaming" || review.status === "streaming";
-  const hasError =
-    explain.status === "error" || review.status === "error";
+  const tools = [explain, review, test, suggest];
+  const busy = tools.find(result => result.status === "streaming");
+  const hasError = tools.some(result => result.status === "error" && !result.stopped);
 
   let aiLabel = "Checking AI";
   let aiTone: "muted" | "ok" | "warn" | "busy" | "error" | "demo" = "muted";
   const hasUserKey = Boolean(apiKey && apiKey.trim());
 
-  if (hasError) {
+  if (hasError && !busy) {
     aiLabel = "Error";
     aiTone = "error";
   } else if (busy) {
-    aiLabel = "Streaming...";
+    aiLabel = busy.text ? "Receiving" : "Waiting";
     aiTone = "busy";
   } else if (hasUserKey) {
     const provName = model && model !== "Demo" && model !== "demo" ? model : "API Key active";
@@ -59,21 +67,15 @@ export function StatusBar({ openInsight }: { openInsight?: () => void } = {}) {
     aiTone = "demo";
   }
 
-  const insightForLabel = (insight: Insight): string | null => {
-    if (insight.status === "error") return insight.error ?? "Error";
-    return null;
-  };
-  const explainErr = insightForLabel(explain);
-  const reviewErr = insightForLabel(review);
-
   return (
     <footer className="flex h-8 shrink-0 items-center gap-3 overflow-hidden border-t border-border bg-surface px-3 font-mono text-xs text-muted">
       <span
-        className="shrink-0 tabular-nums text-foreground"
+        className="hidden shrink-0 tabular-nums text-foreground sm:inline"
         title={`Ln ${cursor.line}, Col ${cursor.col}`}
       >
         Ln {cursor.line}, Col {cursor.col}
       </span>
+      <span className="shrink-0 tabular-nums" title={stats}>{selected || stats}</span>
       <span className="hidden border-l border-border pl-3 sm:inline" title={file.language}>
         {file.language}
       </span>
@@ -103,7 +105,7 @@ export function StatusBar({ openInsight }: { openInsight?: () => void } = {}) {
           <span className="sr-only">Insights</span>
         </button>
       )}
-      <span className="ml-auto flex items-center gap-2">
+      <span className="ml-auto flex min-w-0 items-center gap-2">
         {remaining !== null && (
           <span
             className="hidden tabular-nums sm:inline"
@@ -121,7 +123,7 @@ export function StatusBar({ openInsight }: { openInsight?: () => void } = {}) {
         >
           v{version}
         </a>
-        <span className="flex items-center gap-1.5 rounded-full bg-surface-2 px-2 py-0.5 text-foreground">
+        <span className="flex min-w-0 items-center gap-1.5 rounded-full bg-surface-2 px-2 py-0.5 text-foreground">
           <span
             className={cn(
               "size-1.5 rounded-full",
@@ -134,17 +136,10 @@ export function StatusBar({ openInsight }: { openInsight?: () => void } = {}) {
           <span className="truncate" title={aiLabel}>
             {aiLabel}
           </span>
-          {explainErr || reviewErr ? (
-            <span
-              className="text-destructive text-xs"
-              title={(explainErr ?? reviewErr) ?? undefined}
-            >
-              �
-            </span>
-          ) : null}
+
           {streaming.startTime && (
             <span
-              className="hidden sm:inline flex items-center gap-1"
+              className="hidden xl:inline-flex items-center gap-1"
               title="Streaming telemetry"
             >
               {streaming.ttftMs !== null && (

@@ -8,8 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Cancel or retry analysis, inspect the analyzed scope and see selection and file statistics.
+- Undo applied edits from notifications and resize the insight panel with the keyboard.
 
 ### Changed
+- Keep partial responses visible after interruptions and show the wait time when requests are rate limited.
 
 ### Deprecated
 - None
@@ -23,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - None
 
+## [0.5.8] - 2026-12-15
+
+### Added
+- Cancel or retry analysis, inspect the analyzed scope and see selection and file statistics.
+- Undo applied edits from notifications and resize the insight panel with the keyboard.
+
+### Changed
+- Keep partial responses visible after interruptions and show the wait time when requests are rate limited.
 
 ## [0.5.7] - 2026-12-15
 
