@@ -37,7 +37,7 @@ function coerce(value: unknown): ParsedReview | null {
     }
   }
 
-  let refactor: { diff: string; description?: string } | null = null;
+  let refactor: ParsedReview["refactor"] = null;
   if (
     isPlainObject(value.refactor) &&
     typeof value.refactor.diff === "string" &&
@@ -45,6 +45,7 @@ function coerce(value: unknown): ParsedReview | null {
   ) {
     refactor = {
       diff: value.refactor.diff,
+      ...(typeof value.refactor.original === "string" ? { original: value.refactor.original } : {}),
       ...(typeof value.refactor.description === "string"
         ? { description: value.refactor.description }
         : {}),

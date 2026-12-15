@@ -9,6 +9,7 @@ import { getActiveFile, useCodesense } from "@/lib/codesense/store";
 import type { ComplexityReport } from "@/lib/codesense/complexity";
 import { auditSecurity } from "@/lib/codesense/security-audit";
 import { Markdown } from "./markdown";
+import { matches, replacement } from "@/lib/codesense/editing";
 import { RefactorDiffDialog } from "./refactor-diff-dialog";
 import { cn } from "@/lib/utils";
 import { Download, Eraser } from "lucide-react";
@@ -25,6 +26,7 @@ export function InsightPanel() {
   const complexityStatus = useCodesense((s) => s.complexityStatus);
   const complexityError = useCodesense((s) => s.complexityError);
   const runComplexity = useCodesense((s) => s.runComplexity);
+  const previewSource = useCodesense(s => s.previewSource);
   const suggestPreview = useCodesense((s) => s.suggestPreview);
   const aiAvailable = useCodesense((s) => s.aiAvailable);
   const coachDismissed = useCodesense((s) => s.coachDismissed);
@@ -147,6 +149,18 @@ export function InsightPanel() {
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="px-4 py-4">
+          {active?.source && !matches(active.source, file) && (
+            <div role="status" className="mb-3 rounded-md border border-border p-3 text-sm">
+              Outdated · Source changed since this request.
+              <Button size="sm" variant="outline" className="mt-2 block" onClick={() => {
+                const state = useCodesense.getState();
+                if (panelTab === "review") void state.runReview();
+                if (panelTab === "suggest") void state.runSuggestTab();
+                if (panelTab === "explain") void state.runExplain();
+                if (panelTab === "test") void state.runTest();
+              }}>Refresh {panelTab}</Button>
+            </div>
+          )}
           {aiAvailable === false && panelTab !== "complexity" ? (
             <EmptyState
               icon={<PauseCircle className="size-5" />}
@@ -176,12 +190,12 @@ export function InsightPanel() {
           {suggestPreview && (
             <div className="mt-6 border-t border-border pt-4">
               <p className="mb-2 text-xs font-medium tracking-wide text-muted uppercase">
-                Last completion
+                Last completion{!matches(previewSource, file) && " · Outdated"}
               </p>
               <pre className="overflow-x-auto rounded-md bg-background p-3 font-mono text-xs leading-relaxed text-foreground shadow-border">
                 {suggestPreview}
               </pre>
-              <ApplySuggestion text={suggestPreview} />
+              <ApplySuggestion text={suggestPreview} preview />
             </div>
           )}
         </div>
@@ -249,16 +263,18 @@ function CopyButton({ text, disabled }: { text: string; disabled: boolean }) {
   );
 }
 
-function ApplySuggestion({ text }: { text: string }) {
+function ApplySuggestion({ text, preview = false }: { text: string; preview?: boolean }) {
   const applySuggest = useCodesense((s) => s.applySuggest);
-  const hasEditor = useCodesense((s) => s.editor != null);
+  const hasEditor = useCodesense((s) => s.editor != null && (preview
+    ? matches(s.previewSource, getActiveFile(s))
+    : s.suggest.status === "done" && matches(s.suggest.source, getActiveFile(s))));
 
   return (
     <Button
       variant="outline"
       size="sm"
       disabled={!hasEditor}
-      onClick={() => applySuggest(text)}
+      onClick={() => applySuggest(text, preview)}
     >
       <Check className="size-3.5 mr-2" /> Apply suggestion
     </Button>
@@ -682,7 +698,11 @@ function RefactorBlock({
 }) {
   const [diffOpen, setDiffOpen] = useState(false);
   const file = useCodesense(getActiveFile);
-  const setFileContent = useCodesense((s) => s.setFileContent);
+  const review = useCodesense(s => s.review);
+  const source = review.source;
+  const modified = source && replacement(source.content, refactor);
+  const ready = review.status === "done" && matches(source, file) && modified != null;
+  const applyEdit = useCodesense(s => s.applyEdit);
 
   return (
     <>
@@ -699,10 +719,12 @@ function RefactorBlock({
         <pre className="overflow-x-auto rounded-md bg-background p-3 font-mono text-xs leading-relaxed text-foreground shadow-border">
           {refactor.diff}
         </pre>
+        {modified == null && <p className="text-xs text-muted">Preview unavailable. The proposed edit has no unique source match.</p>}
         <div className="flex gap-1">
           <Button
             variant="outline"
             size="sm"
+            disabled={!ready}
             onClick={() => setDiffOpen(true)}
           >
             Preview & Apply
@@ -711,17 +733,19 @@ function RefactorBlock({
           <ThumbButton kind="down" active={rated === "down"} onClick={() => rate(refactor.diff, "down")} />
         </div>
       </section>
-      <RefactorDiffDialog
-        open={diffOpen}
-        onOpenChange={setDiffOpen}
-        original={file.content}
-        modified={refactor.diff}
-        language={file.language}
-        onApply={(content) => {
-          setFileContent(file.id, content);
-          toast.success("Refactor applied");
-        }}
-      />
+      {diffOpen && ready && source && (
+        <RefactorDiffDialog
+          original={source.content}
+          modified={modified}
+          onClose={() => setDiffOpen(false)}
+          onApply={content => {
+            if (applyEdit(source, content, "Before refactor")) {
+              setDiffOpen(false);
+              toast.success("Refactor applied");
+            }
+          }}
+        />
+      )}
     </>
   );
 }

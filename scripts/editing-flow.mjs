@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { checkedUrl } from "./browser-guard.mjs";
+
+const base = checkedUrl(process.argv[2] || "http://127.0.0.1:8080/");
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || undefined });
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("console", m => { if (m.type() === "error") errors.push(m.text().slice(0, 120)); });
+  page.setDefaultTimeout(10000);
+  const button = name => page.getByRole("button", { name, exact: true });
+  const tab = name => page.getByRole("tab", { name });
+  const editor = page.locator(".monaco-editor").first();
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem("codesense-v1")).state.files[0].content);
+  const focus = () => page.evaluate(() => window.monaco.editor.getEditors()[0].focus());
+  const press = async key => { await focus(); await page.keyboard.press(key); };
+  const original = "type RetryOptions = {\n  attempts: number;\n  baseMs: number;";
+  const diff = original.replace("type ", "export type ").replace("baseMs:", "readonly baseMs:");
+  let release;
+  let pending;
+  await page.route("**/api/codesense", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    const { mode } = route.request().postDataJSON();
+    if (mode === "review") await pending;
+    const delta = mode === "review" ? JSON.stringify({
+      summary: "Test review", walkthrough: "Two changes", risks: [], refactor: { original, diff },
+    }) : mode === "suggest" ? "completion" : "Example";
+    await route.fulfill({ contentType: "text/event-stream", body: "data: " + JSON.stringify({ delta }) + "\n\ndata: [DONE]\n\n" });
+  });
+  await page.goto(base);
+  await editor.waitFor({ timeout: 45000 });
+  const before = await read();
+  for (const manual of [true, false]) {
+    pending = new Promise(resolve => { release = resolve; });
+    const request = page.waitForRequest(r => r.method() === "POST" && r.postDataJSON()?.mode === "review");
+    if (manual) await page.locator("header").getByRole("button", { name: "Review" }).click();
+    else await press("Control+s");
+    await request;
+    await press("Control+Home");
+    await page.keyboard.type("X");
+    await page.getByText(/Outdated/).waitFor();
+    await tab(/graph.py/).click();
+    release();
+    await page.waitForTimeout(250);
+    assert.equal(await page.getByText("Test review").count(), 0);
+    await tab(/retry.ts/).click();
+    await button("Preview & Apply").waitFor();
+    assert.ok(await button("Preview & Apply").isDisabled());
+    await press("Control+z");
+    assert.equal(await read(), before);
+  }
+  await button("Preview & Apply").click();
+  await button("Cancel").click();
+  assert.equal(await read(), before);
+  await button("Preview & Apply").click();
+  await page.getByRole("checkbox").last().uncheck();
+  await button("Apply selected").click();
+  const after = "export " + before;
+  assert.equal(await read(), after);
+  await tab(/graph.py/).click();
+  await tab(/retry.ts/).click();
+  await press("Control+z");
+  assert.equal(await read(), before);
+  await press("Control+y");
+  assert.equal(await read(), after);
+  await button("File versions").click();
+  await button("Restore version").click();
+  assert.equal(await read(), before);
+  await button("File versions").click();
+  await page.getByRole("combobox", { name: "From" }).selectOption("1");
+  await page.getByRole("dialog").getByText(/export type/).waitFor();
+  await button("Close").click();
+  await press("Control+Home");
+  await page.keyboard.type("draft");
+  await page.reload();
+  await editor.waitFor({ timeout: 45000 });
+  assert.equal(await read(), "draft" + before);
+  await press("Control+End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  assert.ok((await read()).endsWith("  "));
+  await page.keyboard.type("// ");
+  await page.locator(".monaco-editor .ghost-text-decoration").first().waitFor();
+  const typed = await read();
+  await page.keyboard.press("Tab");
+  assert.equal(await read(), typed + "completion");
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("codesense-versions:retry"))[0].label === "Before completion");
+  await press("Control+z");
+  assert.equal(await read(), typed);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await button("File versions").click();
+  await button("Save checkpoint").click();
+  assert.ok(await page.getByRole("dialog").evaluate(el => el.scrollWidth <= el.clientWidth));
+  await button("Close").click();
+  assert.deepEqual(errors, []);
+  console.log("Review races, partial apply, undo/redo, recovery and mobile checkpoints passed");
+} finally {
+  await browser.close();
+}

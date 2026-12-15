@@ -8,10 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- None
 
 ### Changed
-- None
 
 ### Deprecated
 - None
@@ -25,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - None
 
+
+## [0.5.7] - 2026-12-15
+
+### Added
+- Compare local file checkpoints, restore previous drafts and apply selected refactor changes with undo and redo.
+
+### Changed
+- Keep streamed insights with their original file and block outdated or ambiguous edits.
 
 ## [0.5.6] - 2026-12-15
 

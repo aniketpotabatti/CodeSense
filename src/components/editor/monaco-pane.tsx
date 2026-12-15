@@ -5,12 +5,14 @@ import type {
   editor as MonacoEditorNs,
   languages,
 } from "monaco-editor";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useRef } from "react";
 import { getActiveFile, useCodesense } from "@/lib/codesense/store";
+import { saveCheckpoint } from "@/lib/codesense/editing";
+import { toast } from "sonner";
 import { EditorSkeleton } from "./editor-skeleton";
 
 type MonacoApi = Parameters<OnMount>[1];
-type MonacoEditor = Parameters<OnMount>[0];
+
 
 const MONACO_VS =
   "https://cdn.jsdelivr.net/npm/monaco-editor@0.56.0/min/vs";
@@ -54,6 +56,13 @@ function defineTheme(monaco: MonacoApi) {
 function registerSuggestProvider(monaco: MonacoApi) {
   if (suggestRegistered) return;
   suggestRegistered = true;
+  monaco.editor.registerCommand("codesense.recordCompletion", (_accessor, file) => {
+    try {
+      saveCheckpoint(file, "Before completion");
+    } catch {
+      toast.error("Checkpoint unavailable. Use Undo to revert the completion.");
+    }
+  });
   monaco.languages.registerInlineCompletionsProvider(
     { pattern: "**" },
     {
@@ -64,19 +73,21 @@ function registerSuggestProvider(monaco: MonacoApi) {
         token: CancellationToken,
       ) => {
         const state = useCodesense.getState();
-        if (!state.settings.suggestOnIdle || !state.hasTyped) {
+        const version = _model.getVersionId();
+        if (state.editor?.getModel() !== _model || !state.settings.suggestOnIdle || !state.hasTyped) {
           return { items: [] };
         }
         const gen = ++suggestGen;
         await sleep(state.settings.debounceMs);
-        if (token.isCancellationRequested || gen !== suggestGen) {
+        if (token.isCancellationRequested || gen !== suggestGen || version !== _model.getVersionId()) {
           return { items: [] };
         }
         const controller = new AbortController();
         token.onCancellationRequested(() => controller.abort());
         try {
           const insertText = await state.runSuggest(controller.signal);
-          if (!insertText || token.isCancellationRequested) {
+          if (!insertText || token.isCancellationRequested || version !== _model.getVersionId() ||
+              state.editor.getModel() !== _model || gen !== suggestGen) {
             return { items: [] };
           }
           const range = new monaco.Range(
@@ -85,7 +96,12 @@ function registerSuggestProvider(monaco: MonacoApi) {
             position.lineNumber,
             position.column,
           );
-          return { items: [{ insertText, range }] };
+          const command = {
+            id: "codesense.recordCompletion",
+            title: "Save previous draft",
+            arguments: [getActiveFile(state)],
+          };
+          return { items: [{ insertText, range, command }] };
         } catch {
           return { items: [] };
         }
@@ -103,35 +119,24 @@ export function MonacoPane() {
   const setEditor = useCodesense((s) => s.setEditor);
   const markTyped = useCodesense((s) => s.markTyped);
 
-  const editorRef = useRef<MonacoEditor | null>(null);
-  const monacoRef = useRef<MonacoApi | null>(null);
   const selectTimer = useRef<number | null>(null);
   const lastSelection = useRef("");
 
-  useEffect(() => {
-    const editor = editorRef.current;
-    const monaco = monacoRef.current;
-    if (!editor || !monaco) return;
-    const model = editor.getModel();
-    if (!model) return;
-    if (model.getLanguageId() !== file.language) {
-      monaco.editor.setModelLanguage(model, file.language);
-    }
-    if (model.getValue() !== file.content) {
-      const pos = editor.getPosition();
-      model.setValue(file.content);
-      if (pos) editor.setPosition(pos);
-    }
-  }, [file.content, file.language, file.id]);
-
   const handleMount: OnMount = useCallback((editor, monaco) => {
-    editorRef.current = editor;
-    monacoRef.current = monaco;
     defineTheme(monaco);
     monaco.editor.setTheme("codesense-dark");
     registerSuggestProvider(monaco);
     setEditor(editor);
-    editor.onDidDispose(() => setEditor(null));
+    function cancelPending() {
+      suggestGen++;
+      if (selectTimer.current) window.clearTimeout(selectTimer.current);
+      lastSelection.current = "";
+    }
+    editor.onDidChangeModel(cancelPending);
+    editor.onDidDispose(() => {
+      cancelPending();
+      setEditor(null);
+    });
 
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       const state = useCodesense.getState();
@@ -164,9 +169,11 @@ export function MonacoPane() {
     editor.onDidChangeModelContent(() => {
       const model = editor.getModel();
       if (!model) return;
+      suggestGen++;
       markTyped();
       const state = useCodesense.getState();
       const id = state.activeFileId;
+      if (model.uri.path !== "/" + id) return;
       const current = state.files.find((f) => f.id === id)?.content ?? "";
       if (current !== model.getValue()) {
         setFileContent(id, model.getValue());
@@ -182,6 +189,7 @@ export function MonacoPane() {
       height="100%"
       theme="codesense-dark"
       language={file.language}
+      path={"file:///" + file.id}
       value={file.content}
       loading={<EditorSkeleton />}
       beforeMount={defineTheme}

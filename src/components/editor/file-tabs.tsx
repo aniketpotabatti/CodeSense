@@ -1,3 +1,4 @@
+import { Versions } from "./refactor-diff-dialog";
 import { FileCode2, FileJson } from "lucide-react";
 import { getActiveFile, useCodesense } from "@/lib/codesense/store";
 import { cn } from "@/lib/utils";
@@ -35,34 +36,37 @@ export function FileTabs() {
   const setActiveFile = useCodesense((s) => s.setActiveFile);
 
   return (
-    <div
-      role="tablist"
-      aria-label="Open files"
-      className="flex min-w-0 items-end gap-1 overflow-x-auto px-2 pt-1"
-    >
-      {files.map((file) => {
-        const active = file.id === activeFileId;
-        return (
-          <button
-            key={file.id}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            aria-label={`${file.name} (${file.language})`}
-            onClick={() => setActiveFile(file.id)}
-            className={cn(
-              "flex h-11 shrink-0 items-center gap-2 rounded-t-md px-3 text-sm transition-colors duration-150 md:h-9 border-b-2 border-transparent",
-              active
-                ? "bg-background text-foreground border-accent"
-                : "text-muted hover:bg-surface-2 hover:text-foreground",
-            )}
-          >
-            <LanguageIcon language={file.language} active={active} />
-            <span className="font-mono text-xs">{file.name}</span>
-          </button>
-        );
-      })}
-      <span className="sr-only">Editing {getActiveFile().name}</span>
+    <div className="flex items-center">
+      <Versions key={activeFileId} />
+      <div
+        role="tablist"
+        aria-label="Open files"
+        className="flex min-w-0 items-end gap-1 overflow-x-auto px-2 pt-1"
+      >
+        {files.map((file) => {
+          const active = file.id === activeFileId;
+          return (
+            <button
+              key={file.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-label={`${file.name} (${file.language})`}
+              onClick={() => setActiveFile(file.id)}
+              className={cn(
+                "flex h-11 shrink-0 items-center gap-2 rounded-t-md px-3 text-sm transition-colors duration-150 md:h-9 border-b-2 border-transparent",
+                active
+                  ? "bg-background text-foreground border-accent"
+                  : "text-muted hover:bg-surface-2 hover:text-foreground",
+              )}
+            >
+              <LanguageIcon language={file.language} active={active} />
+              <span className="font-mono text-xs">{file.name}</span>
+            </button>
+          );
+        })}
+        <span className="sr-only">Editing {getActiveFile().name}</span>
+      </div>
     </div>
   );
 }

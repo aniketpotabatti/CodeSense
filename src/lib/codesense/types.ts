@@ -52,6 +52,7 @@ export type ReviewRisk = {
 };
 
 export type ReviewRefactor = {
+  original?: string;
   diff: string;
   description?: string;
 } | null;

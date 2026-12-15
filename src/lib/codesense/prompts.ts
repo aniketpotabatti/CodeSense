@@ -87,13 +87,14 @@ Return STRICT JSON only — no markdown fences, no preamble, no trailing text. T
   "risks": [
     { "line": <number | null>, "severity": "low | medium | high", "msg": "actionable issue and why" }
   ],
-  "refactor": { "diff": "<optional replacement snippet or empty string>", "description": "why this refactor helps" }
+  "refactor": { "original": "<exact unique source block including whitespace>", "diff": "<optional replacement snippet or empty string>", "description": "why this refactor helps" }
 }
 
 Rules:
 - Base every risk on actual code in the snippet; do not invent bugs that are not present.
 - Line numbers are 1-based, or null when not applicable to a specific line.
 - Keep the whole response concise (roughly under 200 words of content).
+- Replace only original with diff. Use plain source without fences or patch markers.
 - If no refactor applies, set refactor.diff to "".
 - The context files below are for cross-file understanding only; do not include their risks in the JSON.
 

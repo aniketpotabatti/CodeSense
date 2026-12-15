@@ -1,3 +1,5 @@
+import { matches, saveCheckpoint } from "./editing.ts";
+import { toast } from "sonner";
 import {
   DEFAULT_SETTINGS,
   type ContextFile,
@@ -27,6 +29,7 @@ import { cloneSamples } from "./samples.ts";
 import type { editor as MonacoEditor } from "monaco-editor";
 
 export type Insight = {
+  source?: FileTab;
   text: string;
   status: StreamStatus;
   error: string | null;
@@ -58,6 +61,7 @@ type Store = {
   complexityStatus: "idle" | "done" | "error";
   complexityError: string | null;
   suggestPreview: string;
+  previewSource?: FileTab;
   streaming: StreamingMetrics;
   setActiveFile: (id: string) => void;
   setFileContent: (id: string, content: string) => void;
@@ -77,7 +81,8 @@ type Store = {
   runSuggestTab: () => Promise<void>;
   runComplexity: () => Promise<void>;
   runSuggest: (signal: AbortSignal) => Promise<string>;
-  applySuggest: (text: string) => void;
+  applyEdit: (source: FileTab, content: string, label: string) => boolean;
+  applySuggest: (text: string, preview?: boolean) => void;
   history: HistoryEntry[];
   historyLoaded: boolean;
   loadHistory: () => Promise<void>;
@@ -95,12 +100,35 @@ const emptyInsight = (): Insight => ({
   test: null,
 });
 
-const controllers: {
-  explain?: AbortController;
-  review?: AbortController;
-  test?: AbortController;
-  suggest?: AbortController;
-} = {};
+type Tool = "explain" | "review" | "test" | "suggest";
+type Results = Pick<Store, Tool | "previewSource" | "suggestPreview" | "streaming">;
+const background = new Map<string, Results>();
+const requests = new Map<string, AbortController>();
+
+function resultsFor(state: Store, id: string): Results {
+  return state.activeFileId === id ? state : background.get(id)!;
+}
+
+// A tab switch changes the destination of subsequent deltas, never their owner.
+function requestFor(file: FileTab, tool: Tool, get: () => Store, set: (patch: Partial<Store>) => void) {
+  const key = file.id + ":" + tool;
+  requests.get(key)?.abort();
+  const controller = new AbortController();
+  requests.set(key, controller);
+  function update(patch: Partial<Store>) {
+    if (controller.signal.aborted) return;
+    const insight = patch[tool];
+    if (insight) patch[tool] = { ...insight, source: file };
+    if (get().activeFileId === file.id) set(patch);
+    else {
+      const cached = background.get(file.id);
+      if (!cached) return;
+      if (insight) cached[tool] = patch[tool]!;
+      if (patch.streaming) cached.streaming = patch.streaming;
+    }
+  }
+  return { controller, update };
+}
 
 function activeFile(state: Pick<Store, "files" | "activeFileId">): FileTab {
   return state.files.find((file) => file.id === state.activeFileId) ?? state.files[0]!;
@@ -198,7 +226,21 @@ export const useCodesense = create<Store>()(
       history: [],
       historyLoaded: false,
 
-      setActiveFile: (id) => set({ activeFileId: id, selection: "" }),
+      setActiveFile: (id) => {
+        const { activeFileId, explain, review, suggest, test, suggestPreview, previewSource, streaming, files } = get();
+        if (activeFileId === id || !files.some(f => f.id === id)) return;
+        background.set(activeFileId, { explain, review, suggest, test, suggestPreview, previewSource, streaming });
+        const next = background.get(id);
+        background.delete(id);
+        set({
+          activeFileId: id, selection: "", hasTyped: false, cursor: { line: 1, col: 1 },
+          complexity: null, complexityStatus: "idle", complexityError: null,
+          ...(next ?? {
+            explain: emptyInsight(), review: emptyInsight(), suggest: emptyInsight(), test: emptyInsight(),
+            previewSource: undefined, suggestPreview: "", streaming: { ttftMs: null, tps: null, outputTokens: 0, startTime: null, estimatedCostUsd: null },
+          }),
+        });
+      },
       setFileContent: (id, content) =>
         set((state) => ({
           files: state.files.map((file) =>
@@ -236,8 +278,12 @@ export const useCodesense = create<Store>()(
       markTyped: () => {
         if (!get().hasTyped) set({ hasTyped: true });
       },
-      resetFiles: () =>
+      resetFiles: () => {
+        requests.forEach(c => c.abort());
+        requests.clear();
+        background.clear();
         set({
+          suggest: emptyInsight(),
           files: cloneSamples(),
           activeFileId: "retry",
           explain: emptyInsight(),
@@ -245,7 +291,8 @@ export const useCodesense = create<Store>()(
           test: emptyInsight(),
           suggestPreview: "",
           hasTyped: false,
-        }),
+        });
+      },
 
       probeHealth: async () => {
         const health = await fetchAiHealth();
@@ -274,15 +321,13 @@ export const useCodesense = create<Store>()(
           : extractSnippet(file.content, state.cursor.line).snippet;
         if (!snippet.trim()) return;
 
-        controllers.explain?.abort();
-        const controller = new AbortController();
-        controllers.explain = controller;
+        const { controller, update } = requestFor(file, "explain", get, set);
 
         const startTime = performance.now();
         let firstDeltaTime: number | null = null;
         let outputTokens = 0;
 
-        set({
+        update({
           panelTab: "explain",
           explain: { text: "", status: "streaming", error: null, review: null, test: null },
           streaming: {
@@ -316,7 +361,7 @@ export const useCodesense = create<Store>()(
               const estimatedCostUsd =
                 outputTokens > 0 ? outputTokens * 0.0000015 : null;
               text += delta;
-              set({
+              update({
                 explain: {
                   text,
                   status: "streaming",
@@ -336,7 +381,8 @@ export const useCodesense = create<Store>()(
               });
             },
           );
-          set({
+          if (controller.signal.aborted) return;
+          update({
             remaining,
             explain: { text, status: "done", error: null, review: null, test: null },
           });
@@ -352,23 +398,18 @@ export const useCodesense = create<Store>()(
             });
           }
         } catch (err) {
-          if (controller.signal.aborted) {
-            set({
-              explain: { ...get().explain, status: "idle" },
-            });
-            return;
-          }
+          if (controller.signal.aborted) return;
           const message = errorMessage(err);
           if (err instanceof CodesenseApiError && err.code === "AI_UNAVAILABLE") {
-            set({ aiAvailable: false });
+            update({ aiAvailable: false });
           }
-          set({
+          update({
             remaining:
               err instanceof CodesenseApiError && err.code === "RATE_LIMITED"
                 ? 0
                 : get().remaining,
             explain: {
-              text: get().explain.text,
+              text: resultsFor(get(), file.id).explain.text,
               status: "error",
               error: message || "Explain failed.",
               review: null,
@@ -397,15 +438,13 @@ export const useCodesense = create<Store>()(
         const file = activeFile(state);
         if (!file.content.trim()) return;
 
-        controllers.review?.abort();
-        const controller = new AbortController();
-        controllers.review = controller;
+        const { controller, update } = requestFor(file, "review", get, set);
 
         const startTime = performance.now();
         let firstDeltaTime: number | null = null;
         let outputTokens = 0;
 
-        set({
+        update({
           panelTab: "review",
           review: { text: "", status: "streaming", error: null, review: null, test: null },
           streaming: {
@@ -439,7 +478,7 @@ export const useCodesense = create<Store>()(
               const estimatedCostUsd =
                 outputTokens > 0 ? outputTokens * 0.0000015 : null;
               text += delta;
-              set({
+              update({
                 review: {
                   text,
                   status: "streaming",
@@ -459,7 +498,8 @@ export const useCodesense = create<Store>()(
               });
             },
           );
-          set({
+          if (controller.signal.aborted) return;
+          update({
             remaining,
             review: {
               text,
@@ -481,26 +521,21 @@ export const useCodesense = create<Store>()(
             });
           }
         } catch (err) {
-          if (controller.signal.aborted) {
-            set({
-              review: { ...get().review, status: "idle" },
-            });
-            return;
-          }
+          if (controller.signal.aborted) return;
           const message = errorMessage(err);
           if (err instanceof CodesenseApiError && err.code === "AI_UNAVAILABLE") {
-            set({ aiAvailable: false });
+            update({ aiAvailable: false });
           }
-          set({
+          update({
             remaining:
               err instanceof CodesenseApiError && err.code === "RATE_LIMITED"
                 ? 0
                 : get().remaining,
             review: {
-              text: get().review.text,
+              text: resultsFor(get(), file.id).review.text,
               status: "error",
               error: message || "Review failed.",
-              review: get().review.review,
+              review: resultsFor(get(), file.id).review.review,
               test: null,
             },
           });
@@ -526,15 +561,13 @@ export const useCodesense = create<Store>()(
         const file = activeFile(state);
         if (!file.content.trim()) return;
 
-        controllers.test?.abort();
-        const controller = new AbortController();
-        controllers.test = controller;
+        const { controller, update } = requestFor(file, "test", get, set);
 
         const startTime = performance.now();
         let firstDeltaTime: number | null = null;
         let outputTokens = 0;
 
-        set({
+        update({
           panelTab: "test",
           test: {
             text: "",
@@ -574,7 +607,7 @@ export const useCodesense = create<Store>()(
               const estimatedCostUsd =
                 outputTokens > 0 ? outputTokens * 0.0000015 : null;
               text += delta;
-              set({
+              update({
                 test: {
                   text,
                   status: "streaming",
@@ -594,8 +627,9 @@ export const useCodesense = create<Store>()(
               });
             },
           );
+          if (controller.signal.aborted) return;
           const parsed = parseTest(text);
-          set({
+          update({
             remaining,
             test: {
               text,
@@ -617,25 +651,22 @@ export const useCodesense = create<Store>()(
             });
           }
         } catch (err) {
-          if (controller.signal.aborted) {
-            set({ test: { ...get().test, status: "idle" } });
-            return;
-          }
+          if (controller.signal.aborted) return;
           const message = errorMessage(err);
           if (err instanceof CodesenseApiError && err.code === "AI_UNAVAILABLE") {
-            set({ aiAvailable: false });
+            update({ aiAvailable: false });
           }
-          set({
+          update({
             remaining:
               err instanceof CodesenseApiError && err.code === "RATE_LIMITED"
                 ? 0
                 : get().remaining,
             test: {
-              text: get().test.text,
+              text: resultsFor(get(), file.id).test.text,
               status: "error",
               error: message || "Test generation failed.",
               review: null,
-              test: get().test.test,
+              test: resultsFor(get(), file.id).test.test,
             },
           });
         }
@@ -685,15 +716,13 @@ export const useCodesense = create<Store>()(
         const { snippet } = extractSnippet(file.content, state.cursor.line);
         if (!snippet.trim()) return;
 
-        controllers.suggest?.abort();
-        const controller = new AbortController();
-        controllers.suggest = controller;
+        const { controller, update } = requestFor(file, "suggest", get, set);
 
         const startTime = performance.now();
         let firstDeltaTime: number | null = null;
         let outputTokens = 0;
 
-        set({
+        update({
           panelTab: "suggest",
           suggest: {
             text: "",
@@ -734,7 +763,7 @@ export const useCodesense = create<Store>()(
                 outputTokens > 0 ? outputTokens * 0.0000015 : null;
               text += delta;
               const cleaned = stripCompletionFences(text);
-              set({
+              update({
                 suggest: {
                   text: cleaned,
                   status: "streaming",
@@ -742,7 +771,6 @@ export const useCodesense = create<Store>()(
                   review: null,
                   test: null,
                 },
-                suggestPreview: cleaned,
                 streaming: {
                   ttftMs,
                   tps: tps ? Math.round(tps * 10) / 10 : null,
@@ -755,9 +783,10 @@ export const useCodesense = create<Store>()(
               });
             },
           );
+          if (controller.signal.aborted) return;
 
           const cleaned = stripCompletionFences(text);
-          set({
+          update({
             remaining,
             suggest: {
               text: cleaned,
@@ -766,7 +795,6 @@ export const useCodesense = create<Store>()(
               review: null,
               test: null,
             },
-            suggestPreview: cleaned,
           });
 
           if (cleaned.trim()) {
@@ -781,21 +809,18 @@ export const useCodesense = create<Store>()(
             });
           }
         } catch (err) {
-          if (controller.signal.aborted) {
-            set({ suggest: { ...get().suggest, status: "idle" } });
-            return;
-          }
+          if (controller.signal.aborted) return;
           const message = errorMessage(err);
           if (err instanceof CodesenseApiError && err.code === "AI_UNAVAILABLE") {
-            set({ aiAvailable: false });
+            update({ aiAvailable: false });
           }
-          set({
+          update({
             remaining:
               err instanceof CodesenseApiError && err.code === "RATE_LIMITED"
                 ? 0
                 : get().remaining,
             suggest: {
-              text: get().suggest.text,
+              text: resultsFor(get(), file.id).suggest.text,
               status: "error",
               error: message || "Code suggestion failed.",
               review: null,
@@ -826,39 +851,49 @@ export const useCodesense = create<Store>()(
             signal,
             (delta) => {
               text += delta;
-              set({ suggestPreview: stripCompletionFences(text) });
             },
           );
           const cleaned = stripCompletionFences(text);
-          set({ remaining, suggestPreview: cleaned });
+          if (signal.aborted || !matches(file, activeFile(get()))) return "";
+          set({ remaining, suggestPreview: cleaned, previewSource: file });
           return cleaned;
-        } catch (err) {
-          if (signal.aborted) return "";
-          const message = errorMessage(err);
-          set({
-            suggestPreview: message ? "Error: " + message : "",
-          });
+        } catch {
           return "";
         }
       },
 
-      applySuggest: (text) => {
-        const editor = get().editor;
-        if (!editor) return;
-        const pos = editor.getPosition();
-        if (!pos) return;
-        editor.executeEdits("", [
-          {
-            range: {
-              startLineNumber: pos.lineNumber,
-              startColumn: pos.column,
-              endLineNumber: pos.lineNumber,
-              endColumn: pos.column,
-            },
-            text,
-            forceMoveMarkers: true,
-          },
-        ]);
+      applyEdit: (source, content, label) => {
+        const state = get();
+        const editor = state.editor;
+        const model = editor?.getModel();
+        if (!editor || !model || !matches(source, activeFile(state)) ||
+            model.uri.path !== "/" + source.id || model.getValue() !== source.content) {
+          toast.error("Source changed. Refresh the comparison before applying.");
+          return false;
+        }
+        if (content === source.content) return false;
+        try {
+          saveCheckpoint(source, label);
+        } catch {
+          toast.error("Could not save a checkpoint. No changes applied.");
+          return false;
+        }
+        editor.pushUndoStop();
+        const applied = editor.executeEdits("codesense", [{ range: model.getFullModelRange(), text: content }]);
+        editor.pushUndoStop();
+        editor.focus();
+        return applied;
+      },
+
+      applySuggest: (text, preview) => {
+        const { editor, suggest, applyEdit, previewSource, suggestPreview } = get();
+        const pos = editor?.getPosition();
+        const model = editor?.getModel();
+        const source = preview ? previewSource : suggest.source;
+        if (!pos || !model || !source) return;
+        if (preview ? suggestPreview !== text : suggest.status !== "done" || suggest.text !== text) return;
+        const offset = model.getOffsetAt(pos);
+        applyEdit(source, source.content.slice(0, offset) + text + source.content.slice(offset), "Before suggestion");
       },
 
       loadHistory: async () => {
@@ -906,7 +941,19 @@ export const useCodesense = create<Store>()(
     }),
     {
       name: "codesense-v1",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => ({
+        getItem: key => localStorage.getItem(key),
+        removeItem: key => localStorage.removeItem(key),
+        setItem(key, value) {
+          try {
+            localStorage.setItem(key, value);
+          } catch {
+            toast.error("Draft not saved. Copy your work before reloading.", {
+              id: "draft-storage", duration: Infinity,
+            });
+          }
+        },
+      })),
       skipHydration: true,
       partialize: (state) => ({
         files: state.files,

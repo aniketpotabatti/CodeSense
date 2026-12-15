@@ -1,118 +1,144 @@
-"use client";
-
-import { useCallback, useEffect, useRef } from "react";
-import { DiffEditor, loader, type DiffOnMount } from "@monaco-editor/react";
-import { X } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { History } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import type { editor as MonacoEditorNs } from "monaco-editor";
+import { getActiveFile, useCodesense } from "@/lib/codesense/store";
+import { changes, checkpoints, saveCheckpoint, selectedText, type Checkpoint, type Hunk } from "@/lib/codesense/editing";
 
-const MONACO_VS =
-  "https://cdn.jsdelivr.net/npm/monaco-editor@0.56.0/min/vs";
-
-if (typeof window !== "undefined") {
-  loader.config({ paths: { vs: MONACO_VS } });
+function Comparison({ title, onClose, children }: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[94vw] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-border bg-surface p-4 shadow-xl">
+          <Dialog.Title className="font-semibold">{title}</Dialog.Title>
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
 }
 
-interface RefactorDiffDialogProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+function ChangeList({ hunks, excluded, toggle }: {
+  hunks: Hunk[] | null;
+  excluded?: Set<number>;
+  toggle?: (index: number) => void;
+}) {
+  return (
+    <div className="min-h-0 overflow-auto rounded-md border border-border bg-background text-sm">
+      {!hunks && <p className="p-3">Comparison timed out. Try a smaller edit.</p>}
+      {hunks?.length === 0 && <p className="p-3 text-muted">No differences</p>}
+      {hunks?.map(({ before, after, line }, i) => (
+        <section key={i} className="border-b border-border p-3 last:border-0">
+          <label className="flex items-center gap-2 pb-2 text-xs text-muted">
+            {toggle && <input type="checkbox" checked={!excluded?.has(i)} onChange={() => toggle(i)} />}
+            {toggle && "Include change · "}Line {line}
+          </label>
+          {before && <pre className="whitespace-pre-wrap break-all bg-red-500/10 p-2 text-xs">− {before}</pre>}
+          {after && <pre className="whitespace-pre-wrap break-all bg-emerald-500/10 p-2 text-xs">+ {after}</pre>}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+export function RefactorDiffDialog({ original, modified, onClose, onApply }: {
   original: string;
   modified: string;
-  language: string;
-  onApply: (content: string) => void;
+  onClose: () => void;
+  onApply: (text: string) => void;
+}) {
+  const hunks = useMemo(() => changes(original, modified), [original, modified]);
+  const [excluded, setExcluded] = useState(new Set<number>());
+  return (
+    <Comparison title="Apply refactor" onClose={onClose}>
+      <Dialog.Description className="text-sm text-muted">
+        Uncheck changes to leave those lines untouched. Applying saves a local checkpoint.
+      </Dialog.Description>
+      <ChangeList hunks={hunks} excluded={excluded} toggle={index => {
+        const next = new Set(excluded);
+        if (next.has(index)) next.delete(index);
+        else next.add(index);
+        setExcluded(next);
+      }} />
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" onClick={onClose}>Cancel</Button>
+        <Button disabled={!hunks || hunks.length === excluded.size}
+          onClick={() => hunks && onApply(selectedText(original, hunks, excluded))}>
+          Apply selected
+        </Button>
+      </div>
+    </Comparison>
+  );
 }
 
-export function RefactorDiffDialog({
-  open,
-  onOpenChange,
-  original,
-  modified,
-  language,
-  onApply,
-}: RefactorDiffDialogProps) {
-  const editorRef = useRef<MonacoEditorNs.IStandaloneDiffEditor | null>(null);
+export function Versions() {
+  const file = useCodesense(getActiveFile);
+  const applyEdit = useCodesense(s => s.applyEdit);
+  const [items, setItems] = useState<Checkpoint[] | null>(null);
+  const [from, setFrom] = useState(-1);
+  const [to, setTo] = useState(0);
+  const original = items?.[from]?.content ?? file.content;
+  const modified = items?.[to]?.content ?? file.content;
+  const hunks = useMemo(() => items?.length ? changes(original, modified) : [], [items, original, modified]);
 
-  const handleMount: DiffOnMount = useCallback((editor) => {
-    editorRef.current = editor;
-  }, []);
-
-  const handleApply = useCallback(() => {
-    const model = editorRef.current?.getModifiedEditor()?.getModel();
-    if (!model) return;
-    onApply(model.getValue());
-    onOpenChange(false);
-  }, [onApply, onOpenChange]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleKeydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onOpenChange(false);
-    };
-    window.addEventListener("keydown", handleKeydown);
-    return () => window.removeEventListener("keydown", handleKeydown);
-  }, [open, onOpenChange]);
-
-  if (!open) return null;
+  function load(save: boolean) {
+    try {
+      setItems(save ? saveCheckpoint(file, "Manual") : checkpoints(file.id));
+      setFrom(-1);
+      setTo(0);
+      if (save) toast.success("Current version saved");
+    } catch {
+      toast.error("Could not access local checkpoints. Check browser storage.");
+    }
+  }
 
   return (
     <>
-      <div
-        className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm"
-        onClick={() => onOpenChange(false)}
-      />
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-4"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div
-          className="w-full max-w-[95vw] max-h-[90vh] bg-surface border border-border rounded-lg shadow-xl flex flex-col"
-        >
-          <div className="flex items-center justify-between border-b border-border px-4 py-3">
-            <h2 className="text-sm font-semibold text-foreground">
-              Apply Refactor
-            </h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onOpenChange(false)}
-              aria-label="Close refactor dialog"
-            >
-              <X className="size-4" />
-            </Button>
+      <Button size="icon" variant="ghost" aria-label="File versions" title="File versions" onClick={() => load(false)}>
+        <History className="size-4" />
+      </Button>
+      {items && (
+        <Comparison title={"Versions · " + file.name} onClose={() => setItems(null)}>
+          <Dialog.Description className="text-sm text-muted">
+            The latest 20 checkpoints stay in this browser. Restoring saves your current draft first.
+          </Dialog.Description>
+          {items.length > 0 && (
+            <>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {["From", "To"].map((label, i) => (
+                  <label key={label} className="min-w-0 text-xs">{label}
+                    <select aria-label={label} className="mt-1 w-full rounded border border-border bg-background p-2"
+                      value={i ? to : from} onChange={event => (i ? setTo : setFrom)(Number(event.target.value))}>
+                      <option value={-1}>Current draft</option>
+                      {items.map((item, index) => (
+                        <option key={index} value={index}>#{items.length - index} · {item.label} · {new Date(item.time).toLocaleString()}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <ChangeList hunks={hunks} />
+            </>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="sm" variant="outline" onClick={() => setItems(null)}>Close</Button>
+            <Button size="sm" variant="outline" onClick={() => load(true)}>Save checkpoint</Button>
+            {items.length > 0 && <Button size="sm" disabled={from !== -1 || !hunks?.length || to < 0}
+              onClick={() => {
+                if (applyEdit(file, modified, "Before restore")) {
+                  setItems(null);
+                  toast.success("Version restored");
+                }
+              }}>Restore version</Button>}
           </div>
-          <div className="flex-1 min-h-0 overflow-hidden">
-            <DiffEditor
-              original={original}
-              modified={modified}
-              language={language}
-              height="100%"
-              width="100%"
-              onMount={handleMount}
-              options={{
-                originalEditable: false,
-                renderSideBySide: true,
-              }}
-            />
-          </div>
-          <div className="border-t border-border px-4 py-3 flex justify-end gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="default"
-              size="sm"
-              onClick={handleApply}
-              disabled={!editorRef.current}
-            >
-              Apply Refactor
-            </Button>
-          </div>
-        </div>
-      </div>
+        </Comparison>
+      )}
     </>
   );
 }
