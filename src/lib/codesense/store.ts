@@ -1,3 +1,4 @@
+import { contextFor, isOpen } from "./workspace";
 import { matches, saveCheckpoint } from "./editing.ts";
 import { toast } from "sonner";
 import {
@@ -71,6 +72,8 @@ type Store = {
   suggestPreview: string;
   previewSource?: FileTab;
   streaming: StreamingMetrics;
+  updateWorkspace: (files: FileTab[], active?: string) => void;
+  saveDraft: () => void;
   setActiveFile: (id: string) => void;
   setFileContent: (id: string, content: string) => void;
   setLanguage: (language: string) => void;
@@ -114,6 +117,7 @@ export type Tool = "explain" | "review" | "test" | "suggest";
 type Results = Pick<Store, Tool | "previewSource" | "suggestPreview" | "streaming">;
 const background = new Map<string, Results>();
 let profileJob: AbortController | undefined;
+let storageFailed = false;
 const requests = new Map<string, AbortController>();
 
 // A tab switch changes the destination of subsequent deltas, never their owner.
@@ -154,8 +158,7 @@ function collectContextFiles(
 ): ContextFile[] {
   if (!state.settings.includeContext) return [];
   let budget = MAX_CONTEXT_TOTAL_CHARS;
-  return state.files
-    .filter((f) => f.id !== state.activeFileId && f.content.trim())
+  return contextFor(state.files, state.activeFileId)
     .map((f): ContextFile => {
       const trimmed =
         f.content.length > budget
@@ -208,6 +211,7 @@ async function runTool(
 ) {
   const state = get();
   const file = activeFile(state);
+  if (automatic && file.local) return;
   if (!state.online || file.content.length > MAX_FILE || (automatic && file.content.length > LARGE_FILE)) {
     if (!automatic) toast.info(state.online ? "File too large for analysis." : "Offline. Profile is available locally.");
     return;
@@ -336,6 +340,32 @@ export const useCodesense = create<Store>()(
       history: [],
       historyLoaded: false,
 
+      updateWorkspace: (files, active = get().activeFileId) => {
+        const target = files.find(f => f.id === active && isOpen(f));
+        if (!target) return;
+        const current = activeFile(get());
+        if (current.id === active && current.language !== target.language) {
+          profileJob?.abort();
+          set({ complexity: null, complexityStatus: "idle", complexityError: null });
+        }
+        // Keep the current model available until its per-file results have been parked.
+        set({ files });
+        get().setActiveFile(active);
+        for (const file of files) {
+          if (!file.deleted) continue;
+          background.delete(file.id);
+          for (const tool of ["review", "explain", "test", "suggest"]) {
+            requests.get(file.id + ":" + tool)?.abort();
+          }
+        }
+      },
+      saveDraft: () => {
+        const file = activeFile(get());
+        if (file.savedContent === undefined) return;
+        set(state => ({ files: state.files.map(f => f.id === file.id ? { ...f, savedContent: undefined } : f) }));
+        if (!storageFailed) toast.success("Saved in this browser");
+        else set(state => ({ files: state.files.map(f => f.id === file.id ? file : f) }));
+      },
       setActiveFile: (id) => {
         const { activeFileId, explain, review, suggest, test, suggestPreview, previewSource, streaming, files } = get();
         if (activeFileId === id || !files.some(f => f.id === id)) return;
@@ -356,7 +386,10 @@ export const useCodesense = create<Store>()(
         profileJob?.abort();
         set((state) => ({
           files: state.files.map((file) =>
-            file.id === id ? { ...file, content } : file,
+            file.id === id ? {
+              ...file, content,
+              savedContent: content === (file.savedContent ?? file.content) ? undefined : file.savedContent ?? file.content,
+            } : file,
           ),
           // The profile is tied to the file's content; clear it on edit so it
           // isn't mistaken for a fresh measurement.
@@ -403,7 +436,7 @@ export const useCodesense = create<Store>()(
         set({
           suggest: emptyInsight(),
           complexity: null, complexityStatus: "idle", complexityError: null,
-          files: cloneSamples(),
+          files: [...cloneSamples(), ...get().files.filter(f => f.local)],
           activeFileId: "retry",
           explain: emptyInsight(),
           review: emptyInsight(),
@@ -459,7 +492,7 @@ export const useCodesense = create<Store>()(
 
       runSuggest: async (signal) => {
         const state = get();
-        if (!state.online || activeFile(state).content.length > LARGE_FILE || !state.settings.suggestOnIdle) return "";
+        if (activeFile(state).local || !state.online || activeFile(state).content.length > LARGE_FILE || !state.settings.suggestOnIdle) return "";
         if (state.aiAvailable === false) return "";
         const file = activeFile(state);
         const { snippet } = extractSnippet(file.content, state.cursor.line);
@@ -595,7 +628,10 @@ export const useCodesense = create<Store>()(
         setItem(key, value) {
           try {
             localStorage.setItem(key, value);
+            if (storageFailed) toast.dismiss("draft-storage");
+            storageFailed = false;
           } catch {
+            storageFailed = true;
             toast.error("Draft not saved. Copy your work before reloading.", {
               id: "draft-storage", duration: Infinity,
             });

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { PanelBoundary } from "./panel-boundary";
 import { EditorCanvas } from "@/components/editor/editor-canvas";
-import { FileTabs } from "@/components/editor/file-tabs";
+import { Workspace } from "./workspace";
 import { InsightPanel } from "@/components/editor/insight-panel";
 import { StatusBar } from "@/components/editor/status-bar";
 import { Toolbar } from "@/components/editor/toolbar";
@@ -38,10 +38,7 @@ export function AppShell() {
       <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
         <MarkdownStyles />
         <Toolbar />
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="border-b border-border bg-surface">
-            <FileTabs />
-          </div>
+        <Workspace>
           <Group
             orientation={isMobile ? "vertical" : "horizontal"}
             className="min-h-0 flex-1"
@@ -62,14 +59,14 @@ export function AppShell() {
                 <Panel
                   id="insight"
                   defaultSize="36%"
-                  minSize="22%"
+                  minSize="270px"
                 >
                   <PanelBoundary name="insights"><InsightPanel /></PanelBoundary>
                 </Panel>
               </>
             )}
           </Group>
-        </div>
+        </Workspace>
         {isMobile ? (
           <>
             <StatusBar openInsight={() => setInsightOpen(true)} />

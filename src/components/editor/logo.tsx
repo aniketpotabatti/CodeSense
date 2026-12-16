@@ -21,7 +21,7 @@ export function Logo({ className }: { className?: string }) {
         </svg>
       </span>
       <span className="font-sans text-[15px] font-bold tracking-tight select-none">
-        <span className="text-white">Code</span>
+        <span className="text-foreground">Code</span>
         <span className="text-[#00e5ff]">Sense</span>
       </span>
     </div>

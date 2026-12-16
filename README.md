@@ -21,6 +21,15 @@ npm run dev
 
 Open [localhost:8080](http://localhost:8080). You can try the app without an account, database, or API key.
 
+### Work with your own files
+
+Open **File explorer** beside the tabs or press Ctrl/Cmd+Shift+E. Choose **Open files** or **Folder**, or drop files onto the editor. Select **New file** and enter a path such as `src/main.ts` to create folders. Search by path or source text to jump to a matching line.
+
+- **Save** with Ctrl/Cmd+S to mark your browser draft saved. Your original files on disk stay unchanged. Drafts, including unsaved changes, are stored in the current browser, subject to its storage quota.
+- **Manage tabs** with right-click or Shift+F10. Double-click to rename, middle-click to close, and drag within the pinned or unpinned group to reorder. Reopen a closed file from the explorer and recover deleted copies under **Trash**.
+- **Import limits** are 150 workspace entries including samples and trash, 1 MB per input file, and 1.5 million UTF-16 code units across imported and existing text. Non-UTF-8 files, duplicate paths, common secrets and generated folders are skipped. Review the files you select before importing.
+- **Local files** stay out of automatic AI requests and background context. Choosing an AI tool manually can send code to your provider. Profile runs locally.
+
 ### Try the retry example
 
 ![CodeSense showing the TypeScript retry example in Monaco beside its local complexity report](public/codesense-profile.png)

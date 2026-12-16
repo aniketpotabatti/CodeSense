@@ -143,7 +143,22 @@ export function MonacoPane() {
       }
     }
     host.addEventListener("paste", checkPaste, true);
-    editor.onDidChangeModel(cancelPending);
+    // Keep document positions without replaying transient Monaco highlight jobs.
+    const views = new Map<string, { position: IPosition; scrollTop: number; scrollLeft: number }>();
+    editor.onWillChangeModel(() => {
+      const key = editor.getModel()?.uri.path;
+      const position = editor.getPosition();
+      if (key && position) views.set(key, {
+        position, scrollTop: editor.getScrollTop(), scrollLeft: editor.getScrollLeft(),
+      });
+    });
+    editor.onDidChangeModel(() => {
+      cancelPending();
+      const view = views.get(editor.getModel()?.uri.path ?? "");
+      if (!view) return;
+      editor.setPosition(view.position);
+      editor.setScrollPosition({ scrollTop: view.scrollTop, scrollLeft: view.scrollLeft }, monaco.editor.ScrollType.Immediate);
+    });
     editor.onDidDispose(() => {
       host.removeEventListener("paste", checkPaste, true);
       cancelPending();
@@ -152,6 +167,7 @@ export function MonacoPane() {
 
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       const state = useCodesense.getState();
+      state.saveDraft();
       void state.runReview("save");
       if (state.settings.testOnSave) void state.runTest("save");
     });
@@ -214,6 +230,7 @@ export function MonacoPane() {
       height="100%"
       theme="codesense-dark"
       language={file.language}
+      saveViewState={false}
       path={"file:///" + file.id}
       value={file.content}
       loading={<EditorSkeleton />}
@@ -238,6 +255,10 @@ export function MonacoPane() {
         inlineSuggest: { enabled: file.content.length <= LARGE_FILE },
         quickSuggestions: false,
         suggestOnTriggerCharacters: false,
+        // Monaco 0.53 rejects pending occurrence scans when a tab switches models.
+        // Keep selected-text highlighting without the asynchronous symbol scan.
+        occurrencesHighlight: "off",
+        selectionHighlight: true,
         wordBasedSuggestions: "off",
         folding: true,
         glyphMargin: false,

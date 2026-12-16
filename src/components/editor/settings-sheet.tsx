@@ -382,6 +382,8 @@ export function SettingsSheet() {
             variant="outline"
             size="sm"
             onClick={() => {
+              if (useCodesense.getState().files.some(f => !f.local && f.savedContent !== undefined) &&
+                  !window.confirm("Discard unsaved changes to the sample files? Local files will stay in your workspace.")) return;
               resetFiles();
               setOpen(false);
             }}

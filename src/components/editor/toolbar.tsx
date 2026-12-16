@@ -1,3 +1,4 @@
+import { contextFor } from "@/lib/codesense/workspace";
 import { Activity, ChevronDown, File, ListChecks, Play, ScanText, Sparkles, Layers } from "lucide-react";
 import { Logo } from "@/components/editor/logo";
 import { CommandPalette } from "@/components/editor/command-palette";
@@ -38,7 +39,7 @@ export function Toolbar() {
     LANGUAGES.find((lang) => lang.id === file.language)?.label ?? file.language;
 
   const contextFiles = settings.includeContext
-    ? files.filter((f) => f.id !== activeFileId && f.content.trim())
+    ? contextFor(files, activeFileId)
     : [];
   const contextCount = contextFiles.length;
 
@@ -92,7 +93,7 @@ export function Toolbar() {
               <span className="sr-only lg:not-sr-only">Review</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Review the current file{settings.reviewOnSave && " (Ctrl/Cmd+S)"}</TooltipContent>
+          <TooltipContent>Review the current file{!file.local && settings.reviewOnSave && " (Ctrl/Cmd+S)"}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -121,7 +122,7 @@ export function Toolbar() {
               <span className="sr-only lg:not-sr-only">Test</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Generate unit tests{settings.testOnSave && " (Ctrl/Cmd+S)"}</TooltipContent>
+          <TooltipContent>Generate unit tests{!file.local && settings.testOnSave && " (Ctrl/Cmd+S)"}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -160,7 +161,7 @@ export function Toolbar() {
                 Active Background Context ({contextCount})
               </h3>
               <p className="text-xs text-muted-foreground">
-                Other open tabs included as context for AI actions.
+                Open samples used for AI actions. Local files are excluded.
               </p>
             </div>
             <div className="mx-1 my-1 h-px bg-border" />

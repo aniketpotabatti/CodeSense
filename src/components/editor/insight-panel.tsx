@@ -140,8 +140,9 @@ export function InsightPanel() {
       {!coachDismissed && (
         <div className="flex items-start gap-3 border-b border-border px-4 py-3">
           <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted">
-            Select a block to explain it. Save to review (and generate tests
-            when "Tests on save" is on). Pause typing for ghost completions.
+            {file.local
+              ? "Local workspace copy. Save in this browser with Ctrl/Cmd+S. Choose an AI tool to send code for analysis."
+              : 'Select a block to explain it. Save to review (and generate tests when "Tests on save" is on). Pause typing for ghost completions.'}
           </p>
           <Button variant="ghost" size="sm" onClick={dismissCoach}>
             Dismiss
@@ -775,7 +776,7 @@ function EmptyState({
       <p className="text-xs leading-relaxed text-muted text-center max-w-[252px]">
         {body}
       </p>
-      <div className="flex flex-col sm:flex-row items-center justify-center gap-2">
+      <div className="flex w-full flex-wrap items-center justify-center gap-2">
         {action}
         {keybinding && (
           <span className="inline-flex h-6 min-w-[34px] items-center justify-center rounded-md border border-surface px-1.5 text-[10px] font-medium text-muted shadow-border">

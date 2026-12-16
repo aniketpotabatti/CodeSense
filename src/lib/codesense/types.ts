@@ -72,6 +72,11 @@ export type ParsedTest = {
 };
 
 export type FileTab = {
+  local?: boolean;
+  closed?: number;
+  deleted?: boolean;
+  pinned?: boolean;
+  savedContent?: string;
   id: string;
   name: string;
   language: string;
@@ -102,6 +107,7 @@ export const LANGUAGES = [
   { id: "css", label: "CSS" },
   { id: "sql", label: "SQL" },
   { id: "markdown", label: "Markdown" },
+  { id: "plaintext", label: "Plain text" },
 ] as const;
 
 export type LanguageId = (typeof LANGUAGES)[number]["id"];

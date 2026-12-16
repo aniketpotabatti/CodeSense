@@ -7,25 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
 ### Added
-- Reopen the production editor offline after caching, switch languages and profile local drafts. The status bar shows when AI requests are paused.
-- Retry a failed editor or insights panel independently. Download oversized saved drafts without opening them in Monaco.
+- Open UTF-8 files and folders or drop files into a browser workspace. Search paths and source across open and closed files and jump to a matching line.
+- Create and rename files, move workspace copies to Trash with confirmation, and restore them from the explorer.
+- Pin, reorder, close and reopen tabs. Copy workspace paths and return to the previous cursor and scroll position for each file.
+- Track unsaved edits, warn before closing changed tabs and save browser copies with Ctrl/Cmd+S.
 
 ### Changed
-- Serve Monaco, workers and fonts locally. Load language support on demand and run profiling and review scans in background workers.
-- Pause automatic analysis and wrapping above 100,000 UTF-16 code units. Reject edits above one million while preserving the previous draft.
-
-### Deprecated
-- None
-
-### Removed
-- None
-
-### Fixed
-- None
-
-### Security
-- None
+- Preserve selected-text highlighting while disabling the Monaco 0.53 occurrence scan that could fail during rapid file switches.
+- Keep imported and newly created files out of automatic AI requests and background context. Manual AI actions still send the requested source to the configured provider.
 
 ## [0.5.9] - 2026-12-16
 
