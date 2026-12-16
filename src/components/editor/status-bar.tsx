@@ -18,6 +18,7 @@ export function StatusBar({ openInsight }: { openInsight?: () => void } = {}) {
   const cursor = useCodesense((s) => s.cursor);
   const selection = useCodesense((s) => s.selection);
   const remaining = useCodesense((s) => s.remaining);
+  const online = useCodesense(s => s.online);
   const aiAvailable = useCodesense((s) => s.aiAvailable);
   const model = useCodesense((s) => s.model);
   const provider = useCodesense((s) => s.provider);
@@ -46,7 +47,10 @@ export function StatusBar({ openInsight }: { openInsight?: () => void } = {}) {
   let aiTone: "muted" | "ok" | "warn" | "busy" | "error" | "demo" = "muted";
   const hasUserKey = Boolean(apiKey && apiKey.trim());
 
-  if (hasError && !busy) {
+  if (!online) {
+    aiLabel = "Offline";
+    aiTone = "warn";
+  } else if (hasError && !busy) {
     aiLabel = "Error";
     aiTone = "error";
   } else if (busy) {
@@ -128,7 +132,7 @@ export function StatusBar({ openInsight }: { openInsight?: () => void } = {}) {
             className={cn(
               "size-1.5 rounded-full",
               aiTone === "ok" && "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]",
-              aiTone === "demo" && "bg-amber-500",
+              (aiTone === "demo" || aiTone === "warn") && "bg-amber-500",
               aiTone === "busy" && "bg-accent animate-pulse",
               aiTone === "error" && "bg-destructive",
             )}

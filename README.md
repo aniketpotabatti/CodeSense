@@ -10,7 +10,7 @@ I built CodeSense to keep a question about code next to the code itself. Select 
 
 ## Quick start
 
-Use **Node.js 22.17 or later in the 22.x series** and npm. The editor loads Monaco from a CDN, so the first visit requires an internet connection.
+Use **Node.js 22.17 or later in the 22.x series** and npm. CodeSense serves Monaco, its workers and fonts locally. After the first online visit finishes caching the production app, reopen `/` on the same origin to edit, switch languages and run **Profile** offline. Use HTTPS or localhost. AI requests pause until you reconnect. Clearing site data removes the cache and local drafts.
 
 ```sh
 git clone https://github.com/aniketpotabatti/CodeSense.git

@@ -8,11 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Cancel or retry analysis, inspect the analyzed scope and see selection and file statistics.
-- Undo applied edits from notifications and resize the insight panel with the keyboard.
+- Reopen the production editor offline after caching, switch languages and profile local drafts. The status bar shows when AI requests are paused.
+- Retry a failed editor or insights panel independently. Download oversized saved drafts without opening them in Monaco.
 
 ### Changed
-- Keep partial responses visible after interruptions and show the wait time when requests are rate limited.
+- Serve Monaco, workers and fonts locally. Load language support on demand and run profiling and review scans in background workers.
+- Pause automatic analysis and wrapping above 100,000 UTF-16 code units. Reject edits above one million while preserving the previous draft.
 
 ### Deprecated
 - None
@@ -25,6 +26,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - None
+
+## [0.5.9] - 2026-12-16
+
+### Added
+- Reopen the production editor offline after caching, switch languages and profile local drafts. The status bar shows when AI requests are paused.
+- Retry a failed editor or insights panel independently. Download oversized saved drafts without opening them in Monaco.
+
+### Changed
+- Serve Monaco, workers and fonts locally. Load language support on demand and run profiling and review scans in background workers.
+- Pause automatic analysis and wrapping above 100,000 UTF-16 code units. Reject edits above one million while preserving the previous draft.
 
 ## [0.5.8] - 2026-12-15
 

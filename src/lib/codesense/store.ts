@@ -17,7 +17,8 @@ import { streamCodesense, CodesenseApiError } from "./stream.ts";
 import { parseReview } from "./parse-review.ts";
 import { parseTest } from "./parse-test.ts";
 import { extractSnippet, stripCompletionFences } from "./snippet.ts";
-import { computeComplexity, type ComplexityReport } from "./complexity.ts";
+import { analyze, LARGE_FILE, MAX_FILE } from "./analysis";
+import { collectFunctionStarts, type ComplexityReport } from "./complexity.ts";
 import {
   isHistoryAvailable,
   getHistoryEntries,
@@ -54,6 +55,8 @@ type Store = {
   hasTyped: boolean;
   feedback: Record<string, "up" | "down">;
   rateFeedback: (key: string, kind: "up" | "down") => void;
+  online: boolean;
+  setOnline: (online: boolean) => void;
   aiAvailable: boolean | null;
   model: string;
   provider: string;
@@ -63,7 +66,7 @@ type Store = {
   suggest: Insight;
   test: Insight;
   complexity: ComplexityReport | null;
-  complexityStatus: "idle" | "done" | "error";
+  complexityStatus: StreamStatus;
   complexityError: string | null;
   suggestPreview: string;
   previewSource?: FileTab;
@@ -110,6 +113,7 @@ const emptyInsight = (): Insight => ({
 export type Tool = "explain" | "review" | "test" | "suggest";
 type Results = Pick<Store, Tool | "previewSource" | "suggestPreview" | "streaming">;
 const background = new Map<string, Results>();
+let profileJob: AbortController | undefined;
 const requests = new Map<string, AbortController>();
 
 // A tab switch changes the destination of subsequent deltas, never their owner.
@@ -194,9 +198,7 @@ function describeScope(state: Store, tool: Tool, file: FileTab) {
   const line = selection?.startLineNumber ?? state.cursor.line;
   const end = selection?.endLineNumber ?? line;
   const lines = line === end ? "L" + line : "L" + line + "–" + end;
-  const symbol = computeComplexity(file.content, file.language).functions
-    .filter(f => f.startLine <= line && f.endLine >= end)
-    .sort((a, b) => b.startLine - a.startLine)[0];
+  const symbol = collectFunctionStarts(file.content.split("\n").slice(0, line), file.language).at(-1);
   return symbol ? symbol.name + " / " + lines : lines;
 }
 
@@ -206,6 +208,10 @@ async function runTool(
 ) {
   const state = get();
   const file = activeFile(state);
+  if (!state.online || file.content.length > MAX_FILE || (automatic && file.content.length > LARGE_FILE)) {
+    if (!automatic) toast.info(state.online ? "File too large for analysis." : "Offline. Profile is available locally.");
+    return;
+  }
   const previous = state[tool];
   if (retry && !matches(retry.source, file)) return;
   if (previous.retryAt && previous.retryAt > Date.now()) {
@@ -303,6 +309,11 @@ export const useCodesense = create<Store>()(
       coachDismissed: false,
       feedback: {},
       hasTyped: false,
+      online: true,
+      setOnline: online => {
+        set({ online });
+        if (online) void get().probeHealth();
+      },
       aiAvailable: null,
       model: "Demo",
       provider: "demo",
@@ -328,6 +339,7 @@ export const useCodesense = create<Store>()(
       setActiveFile: (id) => {
         const { activeFileId, explain, review, suggest, test, suggestPreview, previewSource, streaming, files } = get();
         if (activeFileId === id || !files.some(f => f.id === id)) return;
+        profileJob?.abort();
         background.set(activeFileId, { explain, review, suggest, test, suggestPreview, previewSource, streaming });
         const next = background.get(id);
         background.delete(id);
@@ -340,7 +352,8 @@ export const useCodesense = create<Store>()(
           }),
         });
       },
-      setFileContent: (id, content) =>
+      setFileContent: (id, content) => {
+        profileJob?.abort();
         set((state) => ({
           files: state.files.map((file) =>
             file.id === id ? { ...file, content } : file,
@@ -350,13 +363,17 @@ export const useCodesense = create<Store>()(
           complexity: null,
           complexityStatus: "idle",
           complexityError: null,
-        })),
-      setLanguage: (language) =>
+        }));
+      },
+      setLanguage: (language) => {
+        profileJob?.abort();
         set((state) => ({
+          complexity: null, complexityStatus: "idle", complexityError: null,
           files: state.files.map((file) =>
             file.id === state.activeFileId ? { ...file, language } : file,
           ),
-        })),
+        }));
+      },
       setCursor: (line, col) => set({ cursor: { line, col } }),
       setEditor: (editor) => set({ editor }),
       setSelection: (text) => set({ selection: text }),
@@ -366,6 +383,7 @@ export const useCodesense = create<Store>()(
       clearInsight: () => {
         const tab = get().panelTab;
         if (tab === "complexity") {
+          profileJob?.abort();
           set({ complexity: null, complexityStatus: "idle", complexityError: null });
         } else if (get()[tab].status !== "streaming") {
           set({ [tab]: emptyInsight(), ...(tab === "suggest" ? { suggestPreview: "" } : {}) });
@@ -378,11 +396,13 @@ export const useCodesense = create<Store>()(
         if (!get().hasTyped) set({ hasTyped: true });
       },
       resetFiles: () => {
+        profileJob?.abort();
         requests.forEach(c => c.abort());
         requests.clear();
         background.clear();
         set({
           suggest: emptyInsight(),
+          complexity: null, complexityStatus: "idle", complexityError: null,
           files: cloneSamples(),
           activeFileId: "retry",
           explain: emptyInsight(),
@@ -394,6 +414,7 @@ export const useCodesense = create<Store>()(
       },
 
       probeHealth: async () => {
+        if (!get().online) return;
         const health = await fetchAiHealth().catch(() => ({ available: false, model: "" }));
         set({ aiAvailable: health.available, model: health.model });
       },
@@ -419,27 +440,18 @@ export const useCodesense = create<Store>()(
       },
 
       runComplexity: async () => {
-        const state = get();
-        const file = activeFile(state);
-        set({
-          panelTab: "complexity",
-          complexityStatus: "idle",
-          complexityError: null,
-        });
+        const file = activeFile(get());
+        profileJob?.abort();
+        const job = new AbortController();
+        profileJob = job;
+        set({ panelTab: "complexity", complexity: null, complexityStatus: "streaming", complexityError: null });
         try {
-          const report = computeComplexity(file.content, file.language);
-          set({
-            panelTab: "complexity",
-            complexity: report,
-            complexityStatus: "done",
-            complexityError: null,
-          });
+          const report = await analyze(file, "profile", job.signal);
+          if (!job.signal.aborted) set({ complexity: report, complexityStatus: "done" });
         } catch (err) {
-          set({
-            complexityStatus: "error",
-            complexityError: errorMessage(err),
-            complexity: null,
-          });
+          if (!job.signal.aborted) set({ complexityStatus: "error", complexityError: errorMessage(err) });
+        } finally {
+          if (profileJob === job) profileJob = undefined;
         }
       },
 
@@ -447,7 +459,7 @@ export const useCodesense = create<Store>()(
 
       runSuggest: async (signal) => {
         const state = get();
-        if (!state.settings.suggestOnIdle) return "";
+        if (!state.online || activeFile(state).content.length > LARGE_FILE || !state.settings.suggestOnIdle) return "";
         if (state.aiAvailable === false) return "";
         const file = activeFile(state);
         const { snippet } = extractSnippet(file.content, state.cursor.line);
@@ -484,6 +496,10 @@ export const useCodesense = create<Store>()(
         if (!editor || !model || !matches(source, activeFile(state)) ||
             model.uri.path !== "/" + source.id || model.getValue() !== source.content) {
           toast.error("Source changed. Refresh the comparison before applying.");
+          return false;
+        }
+        if (content.length > MAX_FILE) {
+          toast.error("Edit exceeds the one million character limit.");
           return false;
         }
         if (content === source.content) return false;

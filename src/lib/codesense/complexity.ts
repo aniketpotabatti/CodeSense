@@ -131,7 +131,7 @@ function matchFunctionStart(
   return null;
 }
 
-function collectFunctionStarts(
+export function collectFunctionStarts(
   lines: string[],
   language: string,
 ): { line: number; name: string }[] {

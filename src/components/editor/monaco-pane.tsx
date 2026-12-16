@@ -1,4 +1,5 @@
-import Editor, { loader, type OnMount } from "@monaco-editor/react";
+import { configureMonaco } from "./local-monaco";
+import Editor, { type OnMount } from "@monaco-editor/react";
 import type {
   CancellationToken,
   IPosition,
@@ -7,19 +8,14 @@ import type {
 } from "monaco-editor";
 import { useCallback, useRef } from "react";
 import { getActiveFile, useCodesense } from "@/lib/codesense/store";
+import { MAX_FILE, LARGE_FILE } from "@/lib/codesense/analysis";
 import { saveCheckpoint } from "@/lib/codesense/editing";
 import { toast } from "sonner";
 import { EditorSkeleton } from "./editor-skeleton";
 
 type MonacoApi = Parameters<OnMount>[1];
 
-
-const MONACO_VS =
-  "https://cdn.jsdelivr.net/npm/monaco-editor@0.56.0/min/vs";
-
-if (typeof window !== "undefined") {
-  loader.config({ paths: { vs: MONACO_VS } });
-}
+configureMonaco();
 
 let suggestRegistered = false;
 let suggestGen = 0;
@@ -132,8 +128,24 @@ export function MonacoPane() {
       if (selectTimer.current) window.clearTimeout(selectTimer.current);
       lastSelection.current = "";
     }
+    // The model view is replaced on tab changes. The editor container survives.
+    const host = editor.getContainerDomNode();
+    const warnOversized = () => toast.error("Edit too large. The previous draft has been preserved.");
+    function checkPaste(event: ClipboardEvent) {
+      const model = editor.getModel();
+      const selection = editor.getSelection();
+      const text = event.clipboardData?.getData("text/plain");
+      if (!model || !selection || !text || editor.getSelections()?.length !== 1) return;
+      if (model.getValueLength() - model.getValueLengthInRange(selection) + text.length > MAX_FILE) {
+        event.preventDefault();
+        event.stopPropagation();
+        warnOversized();
+      }
+    }
+    host.addEventListener("paste", checkPaste, true);
     editor.onDidChangeModel(cancelPending);
     editor.onDidDispose(() => {
+      host.removeEventListener("paste", checkPaste, true);
       cancelPending();
       setEditor(null);
     });
@@ -178,6 +190,16 @@ export function MonacoPane() {
       const id = state.activeFileId;
       if (model.uri.path !== "/" + id) return;
       const current = state.files.find((f) => f.id === id)?.content ?? "";
+      if (model.getValueLength() > MAX_FILE) {
+        // Let Monaco finish updating its line projections before restoring the draft.
+        const version = model.getVersionId();
+        queueMicrotask(() => {
+          if (model.isDisposed() || model.getVersionId() !== version) return;
+          model.setValue(current);
+          warnOversized();
+        });
+        return;
+      }
       if (current !== model.getValue()) {
         setFileContent(id, model.getValue());
       }
@@ -206,14 +228,14 @@ export function MonacoPane() {
         scrollBeyondLastLine: false,
         automaticLayout: true,
         tabSize: 2,
-        wordWrap: "on",
+        wordWrap: file.content.length > LARGE_FILE ? "off" : "on",
         renderLineHighlight: "line",
         cursorBlinking: "smooth",
         smoothScrolling: true,
         overviewRulerLanes: 0,
         hideCursorInOverviewRuler: true,
         scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
-        inlineSuggest: { enabled: true },
+        inlineSuggest: { enabled: file.content.length <= LARGE_FILE },
         quickSuggestions: false,
         suggestOnTriggerCharacters: false,
         wordBasedSuggestions: "off",

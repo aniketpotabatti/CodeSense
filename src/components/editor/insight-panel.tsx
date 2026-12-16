@@ -7,7 +7,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import type { ParsedReview, ParsedTest, ReviewRisk, ReviewSeverity, StreamStatus } from "@/lib/codesense/types";
 import { getActiveFile, useCodesense } from "@/lib/codesense/store";
 import type { ComplexityReport } from "@/lib/codesense/complexity";
-import { auditSecurity } from "@/lib/codesense/security-audit";
+import { analyze, LARGE_FILE } from "@/lib/codesense/analysis";
 import { RequestFeedback } from "./request-feedback";
 import { Markdown } from "./markdown";
 import { matches, replacement } from "@/lib/codesense/editing";
@@ -29,6 +29,7 @@ export function InsightPanel() {
   const runComplexity = useCodesense((s) => s.runComplexity);
   const previewSource = useCodesense(s => s.previewSource);
   const suggestPreview = useCodesense((s) => s.suggestPreview);
+  const online = useCodesense(s => s.online);
   const aiAvailable = useCodesense((s) => s.aiAvailable);
   const coachDismissed = useCodesense((s) => s.coachDismissed);
   const dismissCoach = useCodesense((s) => s.dismissCoach);
@@ -163,7 +164,13 @@ export function InsightPanel() {
               }}>Refresh {panelTab}</Button>
             </div>
           )}
-          {aiAvailable === false && panelTab !== "complexity" ? (
+          {!online && panelTab !== "complexity" && (
+            <div role="status" className="mb-3 text-sm">
+              Offline · AI requests paused
+              <Button size="sm" variant="outline" className="mt-2 block" onClick={() => void runComplexity()}>Profile locally</Button>
+            </div>
+          )}
+          {online && aiAvailable === false && panelTab !== "complexity" ? (
             <EmptyState
               icon={<PauseCircle className="size-5" />}
               title="AI is paused"
@@ -445,10 +452,20 @@ function ReviewBody({
   const runReview = useCodesense((s) => s.runReview);
   const file = useCodesense(getActiveFile);
   const fallback = useMemo(() => insight.text, [insight.text]);
-  const securityFindings = useMemo(
-    () => auditSecurity(file.content, file.language),
-    [file.content, file.language],
-  );
+  const [audit, setAudit] = useState<ReviewRisk[] | "failed" | null>(null);
+  const ready = Boolean(parsed);
+  useEffect(() => {
+    if (!ready) return;
+    const job = new AbortController();
+    setAudit(null);
+    const timer = window.setTimeout(() => {
+      void analyze(file, "audit", job.signal).then(result => {
+        if (!job.signal.aborted) setAudit(result);
+      }).catch(() => { if (!job.signal.aborted) setAudit("failed"); });
+    }, 250);
+    return () => { clearTimeout(timer); job.abort(); };
+  }, [file, ready]);
+  const securityFindings = Array.isArray(audit) ? audit : [];
 
   if (insight.status === "idle" && !insight.text) {
     return (
@@ -526,7 +543,9 @@ function ReviewBody({
               rated={feedback[finding.msg]}
             />
           ))}
-          {securityFindings.length === 0 && (
+          {audit === null && <li role="status">Scanning locally…</li>}
+          {audit === "failed" && <li>Scan unavailable. Try a smaller file.</li>}
+          {Array.isArray(audit) && securityFindings.length === 0 && (
             <p className="text-sm text-muted">No security issues detected.</p>
           )}
         </ul>
@@ -788,13 +807,24 @@ function ComplexityBody({
   runComplexity: () => Promise<void>;
 }) {
   const file = useCodesense(getActiveFile);
+  const pending = useCodesense(s => s.complexityStatus === "streaming");
   // Auto-run on entry or edits. Clearing a result must leave the panel empty.
   useEffect(() => {
     const current = useCodesense.getState();
     if (current.complexityStatus === "idle" && !current.complexity && file.content.trim()) {
-      void runComplexity();
+      if (file.content.length > LARGE_FILE) return;
+      const timer = window.setTimeout(() => void runComplexity(), 250);
+      return () => window.clearTimeout(timer);
     }
-  }, [file.id, file.content, runComplexity]);
+  }, [file, runComplexity]);
+
+  if (pending) return (
+    <div role="status" className="space-y-2 text-sm">
+      <p>Profiling {file.name} locally…</p>
+      <progress className="w-full" aria-label="Analyzing file" />
+      <Button size="sm" variant="outline" onClick={() => useCodesense.getState().clearInsight()}>Cancel</Button>
+    </div>
+  );
 
   if (error) {
     return (

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
+import { PanelBoundary } from "./panel-boundary";
 import { EditorCanvas } from "@/components/editor/editor-canvas";
 import { FileTabs } from "@/components/editor/file-tabs";
 import { InsightPanel } from "@/components/editor/insight-panel";
@@ -17,7 +18,19 @@ export function AppShell() {
 
   useEffect(() => {
     void useCodesense.persist.rehydrate();
-    void useCodesense.getState().probeHealth();
+    const sync = () => useCodesense.getState().setOnline(navigator.onLine);
+    sync();
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    if (import.meta.env.PROD && "serviceWorker" in navigator) {
+      void navigator.serviceWorker.register("/offline.js").catch(() => {
+        if (navigator.onLine) console.warn("Offline caching unavailable.");
+      });
+    }
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
   }, []);
 
   return (
@@ -40,7 +53,7 @@ export function AppShell() {
               minSize={isMobile ? "100%" : "28%"}
             >
               <div className="h-full min-h-0 bg-background">
-                <EditorCanvas />
+                <PanelBoundary name="editor"><EditorCanvas /></PanelBoundary>
               </div>
             </Panel>
             {!isMobile && (
@@ -51,7 +64,7 @@ export function AppShell() {
                   defaultSize="36%"
                   minSize="22%"
                 >
-                  <InsightPanel />
+                  <PanelBoundary name="insights"><InsightPanel /></PanelBoundary>
                 </Panel>
               </>
             )}
@@ -72,7 +85,7 @@ export function AppShell() {
                     <Drawer.Close className="min-h-11 px-2 text-sm">Close</Drawer.Close>
                   </div>
                   <div className="min-h-0 flex-1">
-                    <InsightPanel />
+                    <PanelBoundary name="insights"><InsightPanel /></PanelBoundary>
                   </div>
                 </Drawer.Content>
               </Drawer.Portal>
