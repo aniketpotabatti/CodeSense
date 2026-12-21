@@ -1,3 +1,4 @@
+import { openProjects, recentProjects, readProject, writeProject, type Project, type Recent } from "./workspace-db";
 import { contextFor, isOpen } from "./workspace";
 import { matches, saveCheckpoint } from "./editing.ts";
 import { toast } from "sonner";
@@ -45,6 +46,9 @@ export type Insight = {
 };
 
 type Store = {
+  project: Recent;
+  recent: Recent[];
+  loadProject: (project: Project, recent: Recent[]) => void;
   files: FileTab[];
   activeFileId: string;
   cursor: { line: number; col: number };
@@ -118,6 +122,9 @@ type Results = Pick<Store, Tool | "previewSource" | "suggestPreview" | "streamin
 const background = new Map<string, Results>();
 let profileJob: AbortController | undefined;
 let storageFailed = false;
+let initialized = false;
+let database: IDBDatabase | undefined;
+let pendingWrite = Promise.resolve(true);
 const requests = new Map<string, AbortController>();
 
 // A tab switch changes the destination of subsequent deltas, never their owner.
@@ -303,6 +310,8 @@ async function runTool(
 export const useCodesense = create<Store>()(
   persist(
     (set, get) => ({
+      project: { id: "default", name: "My workspace" },
+      recent: [],
       files: cloneSamples(),
       activeFileId: "retry",
       cursor: { line: 1, col: 1 },
@@ -359,12 +368,13 @@ export const useCodesense = create<Store>()(
           }
         }
       },
-      saveDraft: () => {
+      saveDraft: async () => {
         const file = activeFile(get());
         if (file.savedContent === undefined) return;
         set(state => ({ files: state.files.map(f => f.id === file.id ? { ...f, savedContent: undefined } : f) }));
-        if (!storageFailed) toast.success("Saved in this browser");
-        else set(state => ({ files: state.files.map(f => f.id === file.id ? file : f) }));
+        const saved = activeFile(get());
+        if ((await pendingWrite) && (!storageFailed || database)) toast.success("Saved in this browser");
+        else if (get().files.includes(saved)) set(state => ({ files: state.files.map(f => f === saved ? file : f) }));
       },
       setActiveFile: (id) => {
         const { activeFileId, explain, review, suggest, test, suggestPreview, previewSource, streaming, files } = get();
@@ -429,6 +439,10 @@ export const useCodesense = create<Store>()(
         if (!get().hasTyped) set({ hasTyped: true });
       },
       resetFiles: () => {
+        const { project, files, recent } = get();
+        get().loadProject({ ...project, files: [...cloneSamples(), ...files.filter(f => f.local)], activeFileId: "retry" }, recent);
+      },
+      loadProject: ({id, name, files, activeFileId}, recent) => {
         profileJob?.abort();
         requests.forEach(c => c.abort());
         requests.clear();
@@ -436,8 +450,9 @@ export const useCodesense = create<Store>()(
         set({
           suggest: emptyInsight(),
           complexity: null, complexityStatus: "idle", complexityError: null,
-          files: [...cloneSamples(), ...get().files.filter(f => f.local)],
-          activeFileId: "retry",
+          project: { id, name }, recent, files, activeFileId,
+          selection: "", previewSource: undefined, cursor: { line: 1, col: 1 },
+          streaming: useCodesense.getInitialState().streaming,
           explain: emptyInsight(),
           review: emptyInsight(),
           test: emptyInsight(),
@@ -626,13 +641,14 @@ export const useCodesense = create<Store>()(
         getItem: key => localStorage.getItem(key),
         removeItem: key => localStorage.removeItem(key),
         setItem(key, value) {
+          if (!initialized) return;
           try {
             localStorage.setItem(key, value);
             if (storageFailed) toast.dismiss("draft-storage");
             storageFailed = false;
           } catch {
             storageFailed = true;
-            toast.error("Draft not saved. Copy your work before reloading.", {
+            toast.error(database ? "Browser preferences could not be saved." : "Draft not saved. Copy your work before reloading.", {
               id: "draft-storage", duration: Infinity,
             });
           }
@@ -640,8 +656,7 @@ export const useCodesense = create<Store>()(
       })),
       skipHydration: true,
       partialize: (state) => ({
-        files: state.files,
-        activeFileId: state.activeFileId,
+        ...(database ? {} : { files: state.files, activeFileId: state.activeFileId }),
         settings: state.settings,
         coachDismissed: state.coachDismissed,
         feedback: state.feedback,
@@ -654,4 +669,82 @@ export function getActiveFile(state: Store = useCodesense.getState()): FileTab {
   return activeFile(state);
 }
 
+
+
+function snapshot({project, files, activeFileId}: Store): Project {
+  return {...project, files, activeFileId};
+}
+
+function failedWrite() {
+  toast.error("Workspace not saved. Export a ZIP before reloading or switching.", {
+    id: "project-write", duration: Infinity,
+  });
+  return false;
+}
+
+let restoring: Promise<void> | undefined;
+export function restoreProjects() {
+  return restoring ??= initializeProjects();
+}
+
+async function initializeProjects() {
+  await useCodesense.persist.rehydrate();
+  const state = useCodesense.getState();
+  try {
+    const db = await openProjects();
+    const recent = await recentProjects(db);
+    const legacy = JSON.parse(localStorage.getItem("codesense-v1") || "{}").state?.files;
+    let project = snapshot(state);
+    if (recent.length && !legacy) {
+      project = await readProject(db, recent[0].id);
+      if (!project?.files?.some(file => file.id === project.activeFileId))
+        throw Error("Invalid saved project");
+    } else {
+      if (recent.length) project = {...project, id: crypto.randomUUID(), name: "Recovered drafts"};
+      await writeProject(db, project);
+    }
+    const projects = await recentProjects(db);
+    database = db;
+    initialized = true;
+    state.loadProject(project, projects);
+    useCodesense.subscribe((next, previous) => {
+      if (next.project.id !== previous.project.id) return; // Already committed before switching.
+      if (next.files === previous.files && next.activeFileId === previous.activeFileId) return;
+      pendingWrite = writeProject(db, snapshot(next)).then(() => {
+        toast.dismiss("project-write");
+        return true;
+      }, failedWrite);
+    });
+  } catch {
+    initialized = true;
+    toast.warning("Workspace storage unavailable. Using browser drafts only. Export before reloading.", { duration: Infinity });
+  }
+}
+
+let switching = false;
+export async function switchProject(target: Project | string) {
+  if (!database) return toast.error("Workspace storage unavailable. Reload and try again.");
+  if (switching) return;
+  switching = true;
+  const state = useCodesense.getState();
+  try {
+    if (!await pendingWrite) await writeProject(database, snapshot(state));
+    const project = typeof target === "string" ? await readProject(database, target) : target;
+    if (!project?.files?.some(file => file.id === project.activeFileId)) throw Error();
+    const recent = await recentProjects(database);
+    if (state.files !== useCodesense.getState().files) return toast.info("Files changed. Try again.");
+    await writeProject(database, project);
+    if (state.files !== useCodesense.getState().files || state.activeFileId !== useCodesense.getState().activeFileId) {
+      await writeProject(database, snapshot(useCodesense.getState()));
+      return toast.info("Files changed. Try again.");
+    }
+    pendingWrite = Promise.resolve(true);
+    toast.dismiss("project-write");
+    state.loadProject(project, [{id: project.id, name: project.name}, ...recent.filter(p => p.id !== project.id)]);
+  } catch {
+    toast.error("Could not open workspace. Check browser storage and available space.");
+  } finally {
+    switching = false;
+  }
+}
 

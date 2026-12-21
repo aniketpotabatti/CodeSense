@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { downloadSource, savePicker, saveSource } from "@/lib/codesense/source-export";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -86,6 +87,22 @@ export function FileMenu({
             Save in browser
           </DropdownMenuItem>
         )}
+        {savePicker() && (
+          <DropdownMenuItem
+            onSelect={async () => {
+              try {
+                const name = await saveSource(file);
+                if (name) toast.success(`Saved ${name} to disk`);
+              } catch (error) {
+                if (error instanceof DOMException && error.name === "AbortError") return;
+                toast.error("Could not save to disk. Try Download file.");
+              }
+            }}
+          >
+            Save as…
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onSelect={() => downloadSource(file)}>Download file</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => rename(file)}>Rename</DropdownMenuItem>
         {isOpen(file) && (
           <DropdownMenuItem

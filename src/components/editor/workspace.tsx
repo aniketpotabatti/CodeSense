@@ -1,3 +1,4 @@
+import { ProjectActions } from "./project-actions";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
@@ -284,6 +285,7 @@ export function Workspace({ children }: { children: ReactNode }) {
           Folder
         </Button>
       </div>
+      <ProjectActions disabled={importing} />
       <label className="relative">
         <Search className="absolute top-3 left-2 size-4 text-muted" />
         <input

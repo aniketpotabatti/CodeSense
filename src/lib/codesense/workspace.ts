@@ -114,7 +114,7 @@ export function searchFiles(files: FileTab[], query: string) {
   return hits;
 }
 
-// Keep headroom for settings and checkpoints in the existing localStorage workspace.
+// Apply the same text budget to folder and archive imports.
 export async function readFiles(entries: { name: string; file: File }[], existing: FileTab[]) {
   const added: FileTab[] = [];
   const skipped: string[] = [];

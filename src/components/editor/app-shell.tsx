@@ -9,15 +9,17 @@ import { Toolbar } from "@/components/editor/toolbar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { MarkdownStyles } from "./markdown";
 import { useMediaQuery } from "@/hooks/use-media-query";
-import { useCodesense } from "@/lib/codesense/store";
+import { restoreProjects, useCodesense } from "@/lib/codesense/store";
 import { Drawer } from "vaul";
 
 export function AppShell() {
   const isMobile = useMediaQuery("(max-width: 767px)");
   const [insightOpen, setInsightOpen] = useState(false);
 
+  const [ready, setReady] = useState(false);
+  const project = useCodesense(s => s.project);
   useEffect(() => {
-    void useCodesense.persist.rehydrate();
+    void restoreProjects().then(() => setReady(true));
     const sync = () => useCodesense.getState().setOnline(navigator.onLine);
     sync();
     window.addEventListener("online", sync);
@@ -33,8 +35,9 @@ export function AppShell() {
     };
   }, []);
 
+  if (!ready) return <div role="status">Opening workspace…</div>;
   return (
-    <TooltipProvider>
+    <TooltipProvider key={project.id}>
       <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
         <MarkdownStyles />
         <Toolbar />

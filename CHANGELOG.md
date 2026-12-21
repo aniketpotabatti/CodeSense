@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-21
+
+### Added
+
+- Open ZIP archives as separate workspaces, download workspace source as a ZIP, and create, switch or reset projects from the explorer.
+- Resume tabs and drafts from IndexedDB. Existing browser drafts migrate automatically, with warnings if local storage fails.
+- Download the current text from any file menu or use **Save as…** to choose a destination in supported browsers. Exporting leaves the browser draft status unchanged.
+
 ## [0.6.0] - 2026-12-16
 
 ### Added

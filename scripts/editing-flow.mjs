@@ -13,7 +13,7 @@ try {
   const button = name => page.getByRole("button", { name, exact: true });
   const tab = name => page.getByRole("tab", { name });
   const editor = page.locator(".monaco-editor").first();
-  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem("codesense-v1")).state.files[0].content);
+  const read = () => page.evaluate(() => window.monaco.editor.getEditors()[0].getValue());
   const focus = () => page.evaluate(() => window.monaco.editor.getEditors()[0].focus());
   const press = async key => { await focus(); await page.keyboard.press(key); };
   const original = "type RetryOptions = {\n  attempts: number;\n  baseMs: number;";

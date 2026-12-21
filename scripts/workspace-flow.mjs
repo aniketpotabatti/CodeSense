@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { checkedUrl } from "./browser-guard.mjs";
 import { join } from "node:path";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
 const base = checkedUrl(process.argv[2] || "http://127.0.0.1:8080/");
@@ -75,6 +75,27 @@ try {
   await button("Rename").click();
   await page.evaluate(() => window.monaco.editor.getEditors()[0].focus());
   await page.keyboard.type("const answer = 42;");
+  await tab(/renamed.ts.*Unsaved/).waitFor();
+  const actions = page.getByRole("navigation").getByLabel("Actions for src/renamed.ts");
+  await actions.click();
+  const pending = page.waitForEvent("download");
+  await menu("Download file").click();
+  const download = await pending;
+  assert.equal(download.suggestedFilename(), "renamed.ts");
+  assert.equal(await readFile(await download.path(), "utf8"), "const answer = 42;");
+  await page.evaluate(() => {
+    window.showSaveFilePicker = async ({ suggestedName }) => ({
+      name: suggestedName,
+      createWritable: async () => ({
+        write: async (text) => (window.written = text),
+        close: async () => (window.savedAs = suggestedName),
+      }),
+    });
+  });
+  await actions.click();
+  await menu("Save as…").click();
+  await page.waitForFunction(() => window.savedAs === "renamed.ts");
+  assert.equal(await page.evaluate(() => window.written), "const answer = 42;");
   await tab(/renamed.ts.*Unsaved/).waitFor();
   page.once("dialog", (dialog) => dialog.dismiss());
   await tab(/renamed.ts/).click({ button: "middle" });
