@@ -1,4 +1,4 @@
-export const MODES = ["explain", "review", "suggest", "test"] as const;
+export const MODES = ["explain", "review", "suggest", "test", "ask"] as const;
 export type Mode = (typeof MODES)[number];
 
 export type GatewayErrorCode =
@@ -134,6 +134,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export const MAX_INPUT_TOKENS = 800;
 export const MAX_OUTPUT_TOKENS: Record<Mode, number> = {
+  ask: 1600,
   explain: 400,
   review: 600,
   suggest: 180,

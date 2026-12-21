@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-21
+
+### Added
+
+- Ask follow-up questions from insights, reference files with @ paths, attach selected lines and preview each request.
+- Stream, stop, regenerate and branch answers. Conversation history follows workspace privacy and retention settings.
+- Preview matching single-file edits in the diff viewer and apply approved changes with conflict checks and undo.
+
 ## [0.6.2] - 2026-12-21
 
 ### Added

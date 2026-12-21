@@ -124,6 +124,7 @@ export function InsightPanel() {
         />
         {(report || active?.error || (panelTab === "complexity" && complexityError)) && (
           <div className="ml-auto flex items-center gap-1">
+            <Button size="sm" variant="ghost" disabled={!report || busy} title="Start a new chat with this insight" onClick={() => useCodesense.setState({ask:{insight:report,source:active?.source ?? file}})}>Ask follow-up</Button>
             <CopyButton text={report} disabled={!report} />
             <Button variant="ghost" size="icon" disabled={!report || busy} onClick={download}
               title={code ? "Download test file" : "Export Markdown"} aria-label={code ? "Download test file" : "Export Markdown"}>

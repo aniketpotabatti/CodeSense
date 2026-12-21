@@ -1,3 +1,4 @@
+import { Assistant } from "./assistant";
 import { RequestPreview } from "./request-preview";
 import { useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
@@ -42,6 +43,7 @@ export function AppShell() {
       <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
         <MarkdownStyles />
         <Toolbar />
+        <Assistant key={project.id} />
         {preview && <RequestPreview />}
         <Workspace>
           <Group

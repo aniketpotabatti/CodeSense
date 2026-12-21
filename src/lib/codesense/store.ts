@@ -47,6 +47,7 @@ export type Insight = {
 };
 
 type Store = {
+  ask?: { insight?: string; source?: FileTab };
   preview?: { draft: Draft; resolve: (input?: CodesenseRequest) => void };
   project: Recent;
   recent: Recent[];
@@ -441,7 +442,7 @@ export const useCodesense = create<Store>()(
         set({
           suggest: emptyInsight(),
           complexity: null, complexityStatus: "idle", complexityError: null,
-          project: { id, name }, recent, files, activeFileId,
+          ask: undefined, project: { id, name }, recent, files, activeFileId,
           selection: "", previewSource: undefined, cursor: { line: 1, col: 1 },
           streaming: useCodesense.getInitialState().streaming,
           explain: emptyInsight(),
@@ -793,7 +794,7 @@ export async function clearLocalData() {
     });
     await clearHistoryEntries();
     for (const key of Object.keys(localStorage)) {
-      if (key === "codesense-v1" || key.startsWith("codesense-versions:")) localStorage.removeItem(key);
+      if (key === "codesense-v1" || key.startsWith("codesense-versions:") || key.startsWith("codesense-chat:")) localStorage.removeItem(key);
     }
     reloadForPrivacy();
   } catch {

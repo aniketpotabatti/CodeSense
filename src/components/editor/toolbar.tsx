@@ -1,5 +1,5 @@
 import { contextFor } from "@/lib/codesense/workspace";
-import { Activity, ChevronDown, File, ListChecks, Play, ScanText, Sparkles, Layers } from "lucide-react";
+import { MessageCircle, Activity, ChevronDown, File, ListChecks, Play, ScanText, Sparkles, Layers } from "lucide-react";
 import { Logo } from "@/components/editor/logo";
 import { CommandPalette } from "@/components/editor/command-palette";
 import { SettingsSheet } from "@/components/editor/settings-sheet";
@@ -66,7 +66,7 @@ export function Toolbar() {
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      <div className="ml-auto flex items-center gap-1 max-sm:flex-1 max-sm:justify-between max-sm:gap-0 max-sm:[&>button]:m-0 max-sm:[&>button]:w-[12%] max-sm:[&>button]:px-0">
+      <div className="ml-auto flex items-center gap-1 max-sm:flex-1 max-sm:justify-between max-sm:gap-0 max-sm:[&>button]:m-0 max-sm:[&>button]:w-[10%] max-sm:[&>button]:px-0">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -139,6 +139,10 @@ export function Toolbar() {
             Run complexity profiler on the current file
           </TooltipContent>
         </Tooltip>
+        <Button size="sm" variant="secondary" title="Ask" onClick={() => useCodesense.setState({ask:{}})}>
+          <MessageCircle className="size-3.5" />
+          <span className="sr-only lg:not-sr-only">Ask</span>
+        </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm" className="relative ml-1">

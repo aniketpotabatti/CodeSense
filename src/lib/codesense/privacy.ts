@@ -67,12 +67,13 @@ export function prepare(draft: Draft, included: Set<string>, mask: boolean) {
     remaining -= content.length;
     truncated ||= full !== content;
     contextFiles.push({ name: other.name, language: other.language, content });
-    range(other.name, 1, content);
+    if (input.mode === "ask" && / L\d+–\d+$/.test(other.name)) ranges.push(other.name);
+    else range(other.name, 1, content);
   }
   const body = { ...input, snippet, contextFiles };
   const actual = providerSnippet(body);
   if (actual.replace("⟦CURSOR⟧", "").length < snippet.length) truncated = true;
-  range(file.name, start, actual);
+  if (input.mode !== "ask") range(file.name, start, actual);
   const messages = buildMessages({ ...body, snippet: actual });
   return {
     body,
@@ -114,6 +115,7 @@ export function draftFor(
 }
 
 export function initialFiles(draft: Draft) {
+  if (draft.input.mode === "ask") return new Set(draft.candidates.map(f => f.id));
   return new Set(draft.candidates.filter((f) => !f.local).map((f) => f.id));
 }
 
