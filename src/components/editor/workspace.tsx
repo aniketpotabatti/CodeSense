@@ -16,7 +16,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { useMediaQuery } from "@/hooks/use-media-query";
-import { useCodesense } from "@/lib/codesense/store";
+import { reloadConfirmed, useCodesense } from "@/lib/codesense/store";
 import { languageFor, newFile, readFiles, searchFiles, validatePath } from "@/lib/codesense/workspace";
 import type { FileTab } from "@/lib/codesense/types";
 import { FileMenu, FileTabs } from "./file-tabs";
@@ -209,7 +209,7 @@ export function Workspace({ children }: { children: ReactNode }) {
       }
     }
     function leave(event: BeforeUnloadEvent) {
-      if (!state().files.some((f) => !f.deleted && f.savedContent !== undefined)) return;
+      if (reloadConfirmed || !state().files.some((f) => !f.deleted && f.savedContent !== undefined)) return;
       event.preventDefault();
       event.returnValue = true;
     }

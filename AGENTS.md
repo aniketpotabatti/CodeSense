@@ -18,4 +18,4 @@ Use the relevant project skill in .agents/skills. See docs/platform.md for the i
 
 - Run npm test, npm run typecheck, npm run lint and npm run build. Check the actual exit status.
 - Run npm run smoke against the development app and the production preview as described in README.md. Inspect both screenshots and verify affected interactions.
-- Record user-facing changes under Unreleased. Only update the version or publish a tag when explicitly requested.
+- Record work in progress under Unreleased. When a set of improvements is complete and verified, update package.json and both root versions in package-lock.json, then move its notes into a dated CHANGELOG.md section. Keep Unreleased available. Use the next sequential patch version unless the user specifies a release version. Roadmap numbers are proposals. Leave commits and tags to the user unless explicitly requested.

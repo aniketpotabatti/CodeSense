@@ -1,5 +1,5 @@
-import { buildMessages } from "./prompts.ts";
-import { budgetText, estimateTokens, insertCursorMarker } from "./snippet.ts";
+import { buildMessages, providerSnippet } from "./prompts.ts";
+import { estimateTokens } from "./snippet.ts";
 import {
   MAX_INPUT_TOKENS,
   MAX_OUTPUT_TOKENS,
@@ -8,7 +8,10 @@ import {
   type Mode,
 } from "./types.ts";
 
-const MODEL = "grok-4.5";
+const models: Record<string, string> = {
+  xai: "grok-4.5", openai: "gpt-4o-mini", anthropic: "claude-3-5-haiku-20241022",
+  gemini: "gemini-2.5-flash", demo: "Demo",
+};
 
 export const PROVIDER_LABELS: Record<string, string> = {
   gemini: "Google Gemini",
@@ -128,7 +131,7 @@ export function healthResponse(req?: Request): Response {
     if (keyOverride) {
       return Response.json({
         available: true,
-        model: PROVIDER_LABELS[keyOverride.provider] || keyOverride.provider,
+        model: models[keyOverride.provider],
         provider: keyOverride.provider,
       });
     }
@@ -142,7 +145,7 @@ export function healthResponse(req?: Request): Response {
 
   return Response.json({
     available: true,
-    model: serverKey === "demo" ? "Demo" : (PROVIDER_LABELS[serverKey] || MODEL),
+    model: models[serverKey],
     provider: serverKey,
   });
 }
@@ -221,11 +224,7 @@ export async function handleCodesense(
     );
   }
 
-  let snippet = budgetText(rawSnippet);
-  if (body.mode === "suggest") {
-    snippet = insertCursorMarker(snippet, cursorLine, cursorCol, 1);
-    snippet = budgetText(snippet);
-  }
+  const snippet = providerSnippet({ ...body, snippet: rawSnippet, cursorLine, cursorCol });
 
   const keyOverride = readKeyOverride(request);
   const apiKey =
@@ -247,6 +246,11 @@ export async function handleCodesense(
           : process.env.OPENAI_API_KEY
             ? "openai"
             : "demo";
+
+  const expected = request.headers.get("X-CodeSense-Target");
+  if (expected && expected !== provider + "/" + models[provider]) {
+    return jsonError({ error: "AI_UNAVAILABLE", message: "Provider changed. Refresh before retrying." }, 409);
+  }
 
   // If no API key configured, stream demo response
   if (!apiKey || provider === "demo") {
@@ -355,7 +359,7 @@ export async function callUpstream(
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: MODEL,
+          model: models.xai,
           stream: true,
           temperature,
           max_tokens: maxTokens,
@@ -375,7 +379,7 @@ export async function callUpstream(
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: "gpt-4o-mini",
+          model: models.openai,
           stream: true,
           temperature,
           max_tokens: maxTokens,
@@ -396,7 +400,7 @@ export async function callUpstream(
           "anthropic-version": "2023-06-01",
         },
         body: JSON.stringify({
-          model: "claude-3-5-haiku-20241022",
+          model: models.anthropic,
           stream: true,
           max_tokens: maxTokens,
           system: messages.system,
@@ -406,7 +410,7 @@ export async function callUpstream(
       });
     }
     case "gemini": {
-      const model = "gemini-2.5-flash";
+      const model = models.gemini;
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey}`;
       const payload = {
         systemInstruction: { parts: [{ text: messages.system }] },

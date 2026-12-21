@@ -1,10 +1,11 @@
 import { openProjects, recentProjects, readProject, writeProject, type Project, type Recent } from "./workspace-db";
-import { contextFor, isOpen } from "./workspace";
-import { matches, saveCheckpoint } from "./editing.ts";
+import { draftFor, prepare, initialFiles, persistent, historyCount, type Draft } from "./privacy";
+import { decryptKey } from "./crypto";
+import { isOpen } from "./workspace";
+import { matches, saveCheckpoint, configureCheckpoints } from "./editing.ts";
 import { toast } from "sonner";
 import {
   DEFAULT_SETTINGS,
-  type ContextFile,
   type CodesenseRequest,
   type FileTab,
   type ParsedReview,
@@ -15,7 +16,7 @@ import {
 } from "./types";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { streamCodesense, CodesenseApiError } from "./stream.ts";
+import { streamCodesense, fetchAiHealth, CodesenseApiError } from "./stream.ts";
 import { parseReview } from "./parse-review.ts";
 import { parseTest } from "./parse-test.ts";
 import { extractSnippet, stripCompletionFences } from "./snippet.ts";
@@ -46,6 +47,7 @@ export type Insight = {
 };
 
 type Store = {
+  preview?: { draft: Draft; resolve: (input?: CodesenseRequest) => void };
   project: Recent;
   recent: Recent[];
   loadProject: (project: Project, recent: Recent[]) => void;
@@ -153,45 +155,6 @@ function activeFile(state: Pick<Store, "files" | "activeFileId">): FileTab {
 }
 
 
-/** Max total chars across all context files to keep token costs in check. */
-const MAX_CONTEXT_TOTAL_CHARS = 4000;
-
-/**
- * Collect the non-active file tabs as ContextFile objects for multi-file context.
- * Trims content so total chars stay within budget.
- */
-function collectContextFiles(
-  state: Pick<Store, "files" | "activeFileId" | "settings">,
-): ContextFile[] {
-  if (!state.settings.includeContext) return [];
-  let budget = MAX_CONTEXT_TOTAL_CHARS;
-  return contextFor(state.files, state.activeFileId)
-    .map((f): ContextFile => {
-      const trimmed =
-        f.content.length > budget
-          ? f.content.slice(0, budget)
-          : f.content;
-      budget -= trimmed.length;
-      return { name: f.name, language: f.language, content: trimmed };
-    })
-    .filter((f) => f.content.length > 0);
-}
-/**
- * Fetch the gateway health report: { available, model }.
- */
-async function fetchAiHealth(): Promise<{
-  available: boolean;
-  model: string;
-}> {
-  const res = await fetch("/api/codesense", { method: "GET" });
-  if (!res.ok) return { available: false, model: "" };
-  const json = (await res.json()) as { available?: boolean; model?: string };
-  return {
-    available: Boolean(json.available),
-    model: json.model ?? "",
-  };
-}
-
 function errorMessage(err: unknown): string {
   if (err instanceof CodesenseApiError) {
     const codeLabel = err.code === err.message ? "" : `[${err.code}] `;
@@ -229,22 +192,43 @@ async function runTool(
     if (!automatic) set({ panelTab: tool });
     return;
   }
+  const excerpt = extractSnippet(file.content, state.cursor.line);
   const snippet = tool === "review" || tool === "test" ? file.content
     : tool === "explain" && state.selection.trim() ? state.selection
-    : extractSnippet(file.content, state.cursor.line).snippet;
-  const input: CodesenseRequest = retry?.input ? {
-    ...retry.input, contextFiles: collectContextFiles(state),
-  } : {
+    : excerpt.snippet;
+  const start = tool === "review" || tool === "test" ? 1
+    : tool === "explain" && state.selection.trim() ? state.editor?.getSelection()?.startLineNumber ?? 1
+    : excerpt.startLine;
+  const draft = draftFor(state.files, file, {
     mode: tool, snippet, language: file.language,
-    cursorLine: state.cursor.line, cursorCol: state.cursor.col,
-    contextFiles: collectContextFiles(state),
-  };
+    cursorLine: Math.max(1, state.cursor.line - start + 1), cursorCol: state.cursor.col,
+  }, state.settings, start, automatic);
+  if (!draft) {
+    if (!automatic) toast.info("This file is excluded from AI requests.");
+    return;
+  }
+  const prepared = prepare(draft, initialFiles(draft), false);
+  if (automatic && (prepared.detected || state.preview)) return;
+  let input = prepared.body as CodesenseRequest;
+  if (!automatic && (prepared.detected || state.settings.previewRequests || state.settings.shared ||
+      file.local || state.provider !== "demo" || state.settings.apiKey || state.aiAvailable === null)) {
+    state.preview?.resolve();
+    const approved = await new Promise<CodesenseRequest | undefined>(resolve => set({
+      preview: { draft, resolve: value => { set({preview: undefined}); resolve(value); } }
+    }));
+    if (!approved) return;
+    if (state.files !== get().files || state.settings !== get().settings || file.id !== get().activeFileId || state.provider !== get().provider || state.model !== get().model) {
+      toast.info("Source or settings changed. Review the request again.");
+      return;
+    }
+    input = approved;
+  }
   if (automatic && previous.status === "streaming" && matches(previous.source, file)
     && previous.input?.snippet === input.snippet &&
     (tool !== "explain" || previous.input.cursorLine === input.cursorLine)) return;
 
   const { controller, update } = requestFor(file, tool, get, set);
-  const initial = { ...emptyInsight(), input, scope: retry?.scope ?? describeScope(state, tool, file) };
+  const initial = { ...emptyInsight(), input, scope: describeScope(state, tool, file) + (prepared.truncated ? " · Truncated" : "") };
   if (!input.snippet.trim() || state.aiAvailable === false) {
     update({ panelTab: tool, [tool]: { ...initial, status: "error",
       error: !input.snippet.trim() ? "Add code to this file before requesting analysis." : "AI unavailable." } });
@@ -266,6 +250,7 @@ async function runTool(
     streaming: { startTime, ttftMs, outputTokens, tps: null, estimatedCostUsd: null },
   });
   try {
+    const keyValue = await decryptKey(state.settings.apiKey);
     const { remaining } = await streamCodesense(input, controller.signal, delta => {
       raw += delta;
       const elapsed = performance.now() - startTime;
@@ -279,7 +264,7 @@ async function runTool(
           estimatedCostUsd: Math.round(outputTokens * 1.5) / 1000000,
         },
       });
-    });
+    }, keyValue ?? "", state.provider + "/" + state.model);
     if (controller.signal.aborted) return;
     const done = result("done");
     if (!done.text.trim()) throw new Error("Empty response. Retry or adjust the selected code.");
@@ -369,6 +354,7 @@ export const useCodesense = create<Store>()(
         }
       },
       saveDraft: async () => {
+        if (!persistent(get().settings)) return toast.info("Session only. Download your file to keep it.");
         const file = activeFile(get());
         if (file.savedContent === undefined) return;
         set(state => ({ files: state.files.map(f => f.id === file.id ? { ...f, savedContent: undefined } : f) }));
@@ -420,8 +406,13 @@ export const useCodesense = create<Store>()(
       setCursor: (line, col) => set({ cursor: { line, col } }),
       setEditor: (editor) => set({ editor }),
       setSelection: (text) => set({ selection: text }),
-      patchSettings: (patch) =>
-        set((state) => ({ settings: { ...state.settings, ...patch } })),
+      patchSettings: (patch) => {
+        const settings = {...get().settings, ...patch};
+        configureStorage(settings);
+        set({ settings });
+        if ("apiKey" in patch) void get().probeHealth();
+        if ("historyLimit" in patch || "responseHistory" in patch) void get().loadHistory();
+      },
       setPanelTab: (tab) => set({ panelTab: tab }),
       clearInsight: () => {
         const tab = get().panelTab;
@@ -463,8 +454,10 @@ export const useCodesense = create<Store>()(
 
       probeHealth: async () => {
         if (!get().online) return;
-        const health = await fetchAiHealth().catch(() => ({ available: false, model: "" }));
-        set({ aiAvailable: health.available, model: health.model });
+        const cipher = get().settings.apiKey;
+        const health = await fetchAiHealth(await decryptKey(cipher) ?? "");
+        if (cipher === get().settings.apiKey)
+          set({ aiAvailable: health.available, model: health.model, provider: health.provider ?? "demo" });
       },
 
       cancelRequest: tool => {
@@ -510,23 +503,25 @@ export const useCodesense = create<Store>()(
         if (activeFile(state).local || !state.online || activeFile(state).content.length > LARGE_FILE || !state.settings.suggestOnIdle) return "";
         if (state.aiAvailable === false) return "";
         const file = activeFile(state);
-        const { snippet } = extractSnippet(file.content, state.cursor.line);
-        if (!snippet.trim()) return "";
-
+        const { snippet, startLine } = extractSnippet(file.content, state.cursor.line);
+        if (!snippet.trim() || state.preview) return "";
+        const draft = draftFor(state.files, file, {
+          mode: "suggest", language: file.language, snippet,
+          cursorLine: state.cursor.line - startLine + 1, cursorCol: state.cursor.col,
+        }, state.settings, startLine, true);
+        if (!draft) return "";
+        const prepared = prepare(draft, new Set(), false);
+        if (prepared.detected) return "";
         let text = "";
         try {
           const { remaining } = await streamCodesense(
-            {
-              mode: "suggest",
-              language: file.language,
-              snippet,
-              cursorLine: state.cursor.line,
-              cursorCol: state.cursor.col,
-            },
+            prepared.body,
             signal,
             (delta) => {
               text += delta;
             },
+            await decryptKey(state.settings.apiKey) ?? "",
+            state.provider + "/" + state.model,
           );
           const cleaned = stripCompletionFences(text);
           if (signal.aborted || !matches(file, activeFile(get()))) return "";
@@ -593,29 +588,35 @@ export const useCodesense = create<Store>()(
       },
 
       loadHistory: async () => {
-        if (!isHistoryAvailable()) {
-          set({ historyLoaded: true });
+        if (!isHistoryAvailable() || !historyCount(get().settings)) {
+          set({ history: [], historyLoaded: true });
           return;
         }
         try {
           const entries = await getHistoryEntries();
-          set({ history: entries, historyLoaded: true });
+          const limit = historyCount(get().settings);
+          if (!limit) return;
+          set({ history: entries.slice(0,limit), historyLoaded: true });
+          await Promise.all(entries.slice(limit).map(e => deleteHistoryEntry(e.id)));
         } catch {
           set({ historyLoaded: true });
         }
       },
 
       addHistoryEntry: (entry) => {
+        const limit = historyCount(get().settings);
+        if (!limit) return;
         const full: HistoryEntry = {
           ...entry,
+          snippet: get().settings.sourceHistory === false ? "" : entry.snippet,
           id: crypto.randomUUID(),
           timestamp: Date.now(),
         };
         if (isHistoryAvailable()) {
-          void saveHistoryEntry(full).catch(() => undefined);
+          void saveHistoryEntry(full).then(() => get().loadHistory()).catch(() => undefined);
         }
         set((state) => ({
-          history: [full, ...state.history].slice(0, 100),
+          history: [full, ...state.history].slice(0, limit),
         }));
       },
 
@@ -656,10 +657,10 @@ export const useCodesense = create<Store>()(
       })),
       skipHydration: true,
       partialize: (state) => ({
-        ...(database ? {} : { files: state.files, activeFileId: state.activeFileId }),
-        settings: state.settings,
+        ...(database || !persistent(state.settings) ? {} : { files: state.files, activeFileId: state.activeFileId }),
+        settings: state.settings.sessionKey || state.settings.shared ? {...state.settings, apiKey: ""} : state.settings,
         coachDismissed: state.coachDismissed,
-        feedback: state.feedback,
+        feedback: state.settings.shared ? {} : state.feedback,
       }),
     },
   ),
@@ -687,9 +688,19 @@ export function restoreProjects() {
   return restoring ??= initializeProjects();
 }
 
+function configureStorage(settings: Settings) {
+  configureCheckpoints(!persistent(settings) || settings.sourceHistory === false ? 0 : Math.min(20,settings.historyLimit ?? 20));
+}
+
 async function initializeProjects() {
   await useCodesense.persist.rehydrate();
   const state = useCodesense.getState();
+  if (state.settings.apiKey && !await decryptKey(state.settings.apiKey)) state.patchSettings({apiKey:""});
+  configureStorage(state.settings);
+  if (!persistent(state.settings)) {
+    initialized = true;
+    return;
+  }
   try {
     const db = await openProjects();
     const recent = await recentProjects(db);
@@ -708,6 +719,7 @@ async function initializeProjects() {
     initialized = true;
     state.loadProject(project, projects);
     useCodesense.subscribe((next, previous) => {
+      if (!persistent(next.settings) || !initialized) return;
       if (next.project.id !== previous.project.id) return; // Already committed before switching.
       if (next.files === previous.files && next.activeFileId === previous.activeFileId) return;
       pendingWrite = writeProject(db, snapshot(next)).then(() => {
@@ -723,6 +735,12 @@ async function initializeProjects() {
 
 let switching = false;
 export async function switchProject(target: Project | string) {
+  const current = useCodesense.getState();
+  if (!persistent(current.settings)) {
+    if (typeof target !== "string" && confirm("Replace this temporary workspace? Export any files you want to keep first."))
+      current.loadProject(target, []);
+    return;
+  }
   if (!database) return toast.error("Workspace storage unavailable. Reload and try again.");
   if (switching) return;
   switching = true;
@@ -745,6 +763,41 @@ export async function switchProject(target: Project | string) {
     toast.error("Could not open workspace. Check browser storage and available space.");
   } finally {
     switching = false;
+  }
+}
+
+
+export let reloadConfirmed = false;
+export function reloadForPrivacy() {
+  if (storageFailed && initialized) {
+    toast.error("Could not save privacy preferences. Clear browser storage before leaving.");
+    return;
+  }
+  reloadConfirmed = true;
+  window.location.reload();
+}
+
+export async function clearLocalData() {
+  if (!confirm("Erase all CodeSense workspaces, drafts, trash, file versions, AI history, saved keys and settings in this browser? Close other CodeSense tabs first. This cannot be undone.")) return;
+  initialized = false;
+  requests.forEach(controller => controller.abort());
+  try {
+    await pendingWrite;
+    const db = database ?? await openProjects();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["projects","metadata"],"readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      tx.objectStore("projects").clear();
+      tx.objectStore("metadata").put([], "recent");
+    });
+    await clearHistoryEntries();
+    for (const key of Object.keys(localStorage)) {
+      if (key === "codesense-v1" || key.startsWith("codesense-versions:")) localStorage.removeItem(key);
+    }
+    reloadForPrivacy();
+  } catch {
+    toast.error("Could not clear all data. Clear this site's storage in your browser before leaving.", {duration:Infinity});
   }
 }
 

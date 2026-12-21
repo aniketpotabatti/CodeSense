@@ -1,3 +1,4 @@
+import { PrivacySettings } from "./privacy-settings";
 import {
   RotateCcw,
   Settings2,
@@ -253,6 +254,8 @@ export function SettingsSheet() {
             />
           </SettingsCard>
 
+          <SettingsCard icon={<Settings2 className="size-3.5" />} title="Context and privacy"><PrivacySettings /></SettingsCard>
+
           <SettingsCard icon={<Clock className="size-3.5" />} title="Performance">
             <div className="flex items-baseline justify-between">
               <span className="text-xs font-medium text-foreground">Debounce delay</span>
@@ -338,7 +341,7 @@ export function SettingsSheet() {
               </Button>
             </div>
             <div className="flex items-center justify-between gap-2 text-xs text-muted">
-              Stored in this browser
+              {settings.shared || settings.sessionKey ? "Session only" : "Stored in this browser"}
               <Button variant="ghost" size="sm" disabled={!settings.apiKey || ping.status === "testing"} onClick={clearKey}>Clear key</Button>
             </div>
             {ping.status !== "idle" && (

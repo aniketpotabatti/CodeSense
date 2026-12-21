@@ -1,3 +1,4 @@
+import { RequestPreview } from "./request-preview";
 import { useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { PanelBoundary } from "./panel-boundary";
@@ -17,11 +18,11 @@ export function AppShell() {
   const [insightOpen, setInsightOpen] = useState(false);
 
   const [ready, setReady] = useState(false);
+  const preview = useCodesense(s => s.preview);
   const project = useCodesense(s => s.project);
   useEffect(() => {
-    void restoreProjects().then(() => setReady(true));
     const sync = () => useCodesense.getState().setOnline(navigator.onLine);
-    sync();
+    void restoreProjects().then(() => { sync(); setReady(true); });
     window.addEventListener("online", sync);
     window.addEventListener("offline", sync);
     if (import.meta.env.PROD && "serviceWorker" in navigator) {
@@ -41,6 +42,7 @@ export function AppShell() {
       <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
         <MarkdownStyles />
         <Toolbar />
+        {preview && <RequestPreview />}
         <Workspace>
           <Group
             orientation={isMobile ? "vertical" : "horizontal"}

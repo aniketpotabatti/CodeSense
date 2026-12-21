@@ -97,7 +97,9 @@ export function Versions() {
 
   function load(save: boolean) {
     try {
-      setItems(save ? saveCheckpoint(file, "Manual") : checkpoints(file.id));
+      const versions = save ? saveCheckpoint(file, "Manual") : checkpoints(file.id);
+      if (save && !versions.length) return toast.info("Source history is disabled in Settings.");
+      setItems(versions);
       setFrom(-1);
       setTo(0);
       if (save) toast.success("Current version saved");

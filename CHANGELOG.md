@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-21
+
+### Added
+
+- Preview manual AI requests with provider and model, exact prompt text, file ranges, estimated input tokens and truncation details. Choose additional files and adjust the context budget.
+- Exclude files from AI using the file menu or `.codesenseignore`. Sensitive paths are excluded by default. Likely secrets require redaction for manual requests and stop automatic requests.
+- Use session-only keys, shared-computer mode, temporary workspaces and separate source and response history controls. Export preferences without keys or clear local data after confirmation.
+
 ## [0.6.1] - 2026-12-21
 
 ### Added

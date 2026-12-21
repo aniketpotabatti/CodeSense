@@ -1,3 +1,5 @@
+import { budgetText, insertCursorMarker } from "./snippet.ts";
+import type { CodesenseRequest } from "./types.ts";
 import type { ContextFile, Mode } from "./types.ts";
 
 const BASE = `You are CodeSense, a precise and concise code assistant embedded inside a developer's editor.
@@ -5,7 +7,7 @@ You receive raw code snippets. You never hallucinate APIs or fabricate behavior.
 You respond in plain, clear language — no unnecessary preamble.`;
 
 /** Max chars of context file content to include per file (avoids token blowout). */
-const MAX_CONTEXT_CHARS_PER_FILE = 1200;
+export const MAX_CONTEXT_CHARS_PER_FILE = 1200;
 
 function formatContextFiles(files: ContextFile[]): string {
   if (!files.length) return "";
@@ -114,4 +116,10 @@ Context:
 ${input.snippet}
 Cursor position: line ${input.cursorLine}, col ${input.cursorCol}`,
   };
+}
+export function providerSnippet(input: CodesenseRequest) {
+  const text = budgetText(input.snippet);
+  return input.mode === "suggest"
+    ? budgetText(insertCursorMarker(text, input.cursorLine, input.cursorCol, 1))
+    : text;
 }

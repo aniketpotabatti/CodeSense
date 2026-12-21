@@ -73,6 +73,7 @@ export type ParsedTest = {
 
 export type FileTab = {
   local?: boolean;
+  excludeAI?: boolean;
   closed?: number;
   deleted?: boolean;
   pinned?: boolean;
@@ -93,6 +94,14 @@ export type Settings = {
   apiKey: string;
   /** Include other open file tabs as context when explaining / reviewing. */
   includeContext: boolean;
+  previewRequests?: boolean;
+  contextLimit?: number;
+  sessionKey?: boolean;
+  shared?: boolean;
+  persistSource?: boolean;
+  sourceHistory?: boolean;
+  responseHistory?: boolean;
+  historyLimit?: number;
 };
 
 export const LANGUAGES = [

@@ -103,6 +103,12 @@ export function FileMenu({
           </DropdownMenuItem>
         )}
         <DropdownMenuItem onSelect={() => downloadSource(file)}>Download file</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => {
+          const { files, updateWorkspace } = state();
+          updateWorkspace(files.map(f => f.id === file.id ? { ...f, excludeAI: !f.excludeAI } : f));
+        }}>
+          {file.excludeAI ? "Remove AI exclusion" : "Exclude from AI"}
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => rename(file)}>Rename</DropdownMenuItem>
         {isOpen(file) && (
           <DropdownMenuItem

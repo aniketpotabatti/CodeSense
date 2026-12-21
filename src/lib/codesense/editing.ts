@@ -54,17 +54,24 @@ export function selectedText(original: string, hunks: Hunk[], excluded: Set<numb
 
 export type Checkpoint = { content: string; time: number; label: string };
 
+let checkpointLimit = 20;
+export function configureCheckpoints(limit: number) {
+  checkpointLimit = limit;
+}
+
 export function checkpoints(id: string): Checkpoint[] {
+  if (!checkpointLimit) return [];
   const items = JSON.parse(localStorage.getItem("codesense-versions:" + id) ?? "[]");
   if (!Array.isArray(items) || !items.every(v => typeof v?.content === "string" &&
       typeof v.time === "number" && typeof v.label === "string")) throw Error("Invalid checkpoints");
-  return items;
+  return items.slice(0, checkpointLimit);
 }
 
 export function saveCheckpoint(file: FileTab, label: string) {
+  if (!checkpointLimit) return [];
   const items = checkpoints(file.id);
   if (items[0]?.content === file.content) return items;
-  const next = [{ content: file.content, time: Date.now(), label }, ...items].slice(0, 20);
+  const next = [{ content: file.content, time: Date.now(), label }, ...items].slice(0, checkpointLimit);
   localStorage.setItem("codesense-versions:" + file.id, JSON.stringify(next));
   return next;
 }

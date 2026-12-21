@@ -23,7 +23,7 @@ export function isGatewayError(value: unknown): value is GatewayError {
 export async function getClientKeyHeaders(storedCipherOrPlain?: string): Promise<Record<string, string>> {
   if (typeof window === "undefined") return {};
   let keyToUse = storedCipherOrPlain;
-  if (!keyToUse) {
+  if (keyToUse === undefined) {
     try {
       const persisted = localStorage.getItem("codesense-v1");
       if (persisted) {
@@ -49,9 +49,11 @@ export async function streamCodesense(
   body: CodesenseRequest,
   signal: AbortSignal,
   onDelta: (delta: string) => void,
+  key?: string,
+  target?: string,
 ): Promise<{ remaining: number | null }> {
   signal.throwIfAborted();
-  const keyHeaders = await getClientKeyHeaders();
+  const keyHeaders = await getClientKeyHeaders(key);
 
   signal.throwIfAborted();
   const res = await fetch("/api/codesense", {
@@ -59,6 +61,7 @@ export async function streamCodesense(
     headers: {
       "Content-Type": "application/json",
       ...keyHeaders,
+      ...(target ? { "X-CodeSense-Target": target } : {}),
     },
     body: JSON.stringify(body),
     signal,
@@ -144,7 +147,7 @@ export async function fetchAiHealth(apiKeyCipherOrPlain?: string): Promise<{
     const res = await fetch("/api/codesense", {
       headers: keyHeaders,
     });
-    if (!res.ok) return { available: true, model: "Demo", provider: "demo" };
+    if (!res.ok) return { available: false, model: "Unavailable", provider: "unknown" };
     const body = (await res.json()) as { available?: boolean; model?: string; provider?: string };
     return {
       available: body.available ?? true,
@@ -152,6 +155,6 @@ export async function fetchAiHealth(apiKeyCipherOrPlain?: string): Promise<{
       provider: body.provider ?? "demo",
     };
   } catch {
-    return { available: true, model: "Demo", provider: "demo" };
+    return { available: false, model: "Unavailable", provider: "unknown" };
   }
 }

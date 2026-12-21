@@ -1,3 +1,4 @@
+import { persistent } from "@/lib/codesense/privacy";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -5,6 +6,7 @@ import { switchProject, useCodesense } from "@/lib/codesense/store";
 import { newFile } from "@/lib/codesense/workspace";
 
 export function ProjectActions({ disabled }: { disabled: boolean }) {
+  const temporary = useCodesense(s => !persistent(s.settings));
   const project = useCodesense((s) => s.project);
   const recent = useCodesense((s) => s.recent);
   const input = useRef<HTMLInputElement>(null);
@@ -86,12 +88,12 @@ export function ProjectActions({ disabled }: { disabled: boolean }) {
         aria-label="Recent workspaces"
         className="w-full truncate rounded-md border border-border bg-background p-2 text-sm focus-visible:ring-1 focus-visible:ring-accent"
         value={project.id}
-        disabled={!recent.length}
+        disabled={!temporary && !recent.length}
         onChange={(event) => select(event.target.value)}
       >
         {(recent.length ? recent : [project]).map((p) => (
           <option key={p.id} value={p.id}>
-            {p.name}
+            {temporary ? "Temporary · " + p.name : p.name}
           </option>
         ))}
         <option value="new">New workspace…</option>
@@ -113,7 +115,7 @@ export function ProjectActions({ disabled }: { disabled: boolean }) {
         <Button
           size="sm"
           variant="outline"
-          disabled={!recent.length}
+          disabled={!temporary && !recent.length}
           onClick={() => input.current?.click()}
         >
           Import ZIP
