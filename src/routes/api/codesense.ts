@@ -14,7 +14,7 @@ const ContextFileSchema = z.object({
 });
 
 const CodesenseRequestSchema = z.object({
-  mode: z.enum(["explain", "review", "suggest", "test", "ask"]),
+  mode: z.enum(["explain", "review", "suggest", "test", "ask", "debug"]),
   language: z.string().min(1).max(40),
   snippet: z.string().min(1),
   cursorLine: z.number().int().min(1).optional(),

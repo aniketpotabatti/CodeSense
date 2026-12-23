@@ -25,7 +25,7 @@ const state = useCodesense.getState;
 const field =
   "w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-accent";
 
-function openFile(file: FileTab, line = 0) {
+export function openFile(file: FileTab, line = 0) {
   const { files, updateWorkspace, editor, setActiveFile } = state();
   if (file.deleted) {
     const conflict = validatePath(file.name, files, file.id);

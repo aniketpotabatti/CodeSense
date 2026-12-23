@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-23
+
+### Added
+
+- Explain Error accepts pasted traces, compiler diagnostics and failed tests. Launch it from Ask or a marked Monaco line, review nearby source and jump to matching workspace locations.
+- Debugging guidance covers likely causes, minimal fixes, verification and prevention. Common failures also have keyless demo guidance.
+
 ## [0.6.3] - 2026-12-21
 
 ### Added

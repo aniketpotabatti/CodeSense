@@ -35,7 +35,7 @@ export function RequestPreview() {
             · ~{result.tokens} input tokens
           </Dialog.Description>
           <div className="min-h-0 space-y-3 overflow-y-auto break-words">
-            <p>{draft.input.mode === "ask" ? "Conversation" : "Active file · " + draft.file.name}</p>
+            <p>{draft.input.mode === "debug" ? "Error report" : draft.input.mode === "ask" ? "Conversation" : "Active file · " + draft.file.name}</p>
             {!!draft.candidates.length && (
               <fieldset className="space-y-1">
                 <legend className="text-xs font-medium">Additional files for this request</legend>

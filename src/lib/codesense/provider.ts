@@ -1,3 +1,4 @@
+import { diagnosis } from "./debug.ts";
 import { buildMessages, providerSnippet } from "./prompts.ts";
 import { estimateTokens } from "./snippet.ts";
 import {
@@ -51,6 +52,7 @@ export function demoResponse(ctx: {
 }): string {
   const lines = ctx.snippet.split("\n").filter((l) => l.trim());
   const preview = lines.slice(0, 3).join(" ").slice(0, 80);
+  if (ctx.mode === "debug") return diagnosis(ctx.snippet);
   if (ctx.mode === "ask") {
     return "Demo mode · No external model was called. Attach code with @file or select lines in the editor, then ask about the behavior you want to change. Configure a provider in Settings for live answers.";
   }
@@ -197,6 +199,7 @@ export async function handleCodesense(
     body.mode !== "explain" &&
     body.mode !== "review" &&
     body.mode !== "suggest" &&
+    body.mode !== "debug" &&
     body.mode !== "ask" &&
     body.mode !== "test"
   ) {

@@ -1,3 +1,5 @@
+import { boundedReport, locations, nearby } from "@/lib/codesense/debug";
+import { openFile } from "./workspace";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -47,10 +49,18 @@ export function Assistant() {
   );
   const job = useRef<AbortController | null>(null);
   const log = useRef<HTMLDivElement>(null);
-  const currentId = ask?.insight ? "" : id;
+  const debugging = ask?.debug !== undefined;
+  const message = ask?.debug ?? question;
+  const currentId = ask?.insight || debugging ? "" : id;
   const turns = threads.find((t) => t.id === currentId)?.turns ?? [];
   const busy = partial !== null;
   useEffect(() => () => job.current?.abort(), []);
+  useEffect(() => {
+    if (debugging) {
+      choose([]);
+      attach(undefined);
+    }
+  }, [debugging]);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [partial, id, turns.length]);
@@ -123,7 +133,14 @@ export function Assistant() {
           sourceIds.add(source);
         }
       }
-      const items = attachments(files, text, ids.length ? ids : (retry?.ids ?? []), selected);
+      const debug = debugging || !!(regen && turns.at(-1)?.debug);
+      if (debug) text = boundedReport(text);
+      const items = attachments(
+        files,
+        debug ? "" : text,
+        ids.length ? ids : (retry?.ids ?? []),
+        selected,
+      );
       const { snippet, trimmed } = conversation(prior, text, insight);
       if (trimmed) toast.info("Only the most recent conversation text fits. Check the preview.");
       const draft = {
@@ -132,7 +149,7 @@ export function Assistant() {
         limit: settings.contextLimit ?? 4000,
         candidates: items.map((a) => ({ ...a.file, name: a.name, content: a.content })),
         input: {
-          mode: "ask" as const,
+          mode: debug ? ("debug" as const) : ("ask" as const),
           snippet,
           language: "plaintext",
           cursorLine: 1,
@@ -186,7 +203,7 @@ export function Assistant() {
           : "\n\nResponse interrupted. Try regenerating.";
       }
       if (state().project.id !== s.project.id) return;
-      const turn = { question: redact(text), answer, sources: [...sourceIds], incomplete };
+      const turn = { debug, question: redact(text), answer, sources: [...sourceIds], incomplete };
       retryContext.current.set(turn, {
         ids: items
           .filter((item) => item !== selected && sent.some((f) => f.name === item.name))
@@ -217,6 +234,10 @@ export function Assistant() {
   }
   if (!ask) return null;
   const excluded = exclusions(files);
+  function jump(file: Attachment["file"], line: number) {
+    useCodesense.setState({ ask: undefined });
+    requestAnimationFrame(() => openFile(file, line));
+  }
   const available = files.filter((f) => !f.deleted && !excluded(f));
   const field = "w-full min-w-0 rounded-md border border-border bg-background p-2 text-sm";
   return (
@@ -234,7 +255,9 @@ export function Assistant() {
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
           <Dialog.Content className="fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col gap-3 border-l border-border bg-surface p-4 text-sm text-foreground shadow-xl">
             <div className="flex items-center gap-2">
-              <Dialog.Title className="mr-auto font-semibold">Ask CodeSense</Dialog.Title>
+              <Dialog.Title className="mr-auto font-semibold">
+                {debugging ? "Explain Error" : "Ask CodeSense"}
+              </Dialog.Title>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => reset()}>
                 New chat
               </Button>
@@ -267,7 +290,29 @@ export function Assistant() {
               ref={log}
               className="min-h-0 flex-1 space-y-4 overflow-auto [overflow-wrap:anywhere]"
             >
-              {!turns.length && !busy && (
+              {debugging && (
+                <div className="space-y-2">
+                  <p className="text-muted">
+                    Paste a stack trace, compiler diagnostic or failed test. Attach the relevant
+                    lines below or choose workspace files. Review paths and sensitive values before
+                    sending.
+                  </p>
+                  {message.length > 3100 && (
+                    <p role="status">Long report. Only the beginning and end will be sent.</p>
+                  )}
+                  {locations(message, available).map(({ file, line }) => (
+                    <button
+                      type="button"
+                      key={file.id + ":" + line}
+                      className="block max-w-full break-all text-left text-accent underline"
+                      onClick={() => attach(nearby(file, line))}
+                    >
+                      Attach around {file.name}:{line}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!debugging && !turns.length && !busy && (
                 <p className="text-muted">
                   Ask a question or reference a file with @src/main.ts. Quote paths with spaces.
                   Review each request before sending.
@@ -277,6 +322,20 @@ export function Assistant() {
                 <div key={i} className="space-y-2">
                   <p className="rounded-lg bg-surface-2 p-3 whitespace-pre-wrap">{turn.question}</p>
                   <Markdown text={turn.answer} />
+                  {turn.debug &&
+                    locations(turn.question + "\n" + turn.answer, available).map(
+                      ({ file, line }) => (
+                        <button
+                          type="button"
+                          key={file.id + ":" + line}
+                          disabled={busy}
+                          className="block max-w-full break-all text-accent underline"
+                          onClick={() => jump(file, line)}
+                        >
+                          Open {file.name}:{line}
+                        </button>
+                      ),
+                    )}
                   <div className="flex flex-wrap gap-1">
                     <Button size="sm" variant="ghost" disabled={busy} onClick={() => branch(i)}>
                       Branch
@@ -313,6 +372,19 @@ export function Assistant() {
               <p className="text-xs">Following up on {ask.source?.name} · Insight attached</p>
             )}
             <fieldset disabled={busy} className="min-w-0 space-y-2">
+              {!debugging && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    choose([]);
+                    attach(undefined);
+                    useCodesense.setState({ ask: { debug: "" } });
+                  }}
+                >
+                  Explain Error
+                </Button>
+              )}
               <details>
                 <summary className="cursor-pointer">Workspace files ({ids.length})</summary>
                 <div className="max-h-28 overflow-auto">
@@ -332,11 +404,15 @@ export function Assistant() {
               </details>
               <textarea
                 className={field}
-                rows={3}
-                aria-label="Question"
-                placeholder="Ask about your code…"
-                value={question}
-                onChange={(e) => type(e.target.value)}
+                rows={debugging ? 5 : 3}
+                aria-label={debugging ? "Error report" : "Question"}
+                placeholder={debugging ? "Paste error or test output…" : "Ask about your code…"}
+                value={message}
+                onChange={(e) =>
+                  debugging
+                    ? useCodesense.setState({ ask: { ...ask, debug: e.target.value } })
+                    : type(e.target.value)
+                }
               />
             </fieldset>
             <div className="flex flex-wrap justify-between gap-2">
@@ -344,6 +420,8 @@ export function Assistant() {
                 variant="outline"
                 size="sm"
                 disabled={busy}
+                className="min-w-0 max-w-[52%] truncate"
+                title={selection?.name}
                 onClick={() => (selection ? attach(undefined) : addSelection())}
               >
                 {selection ? "Remove " + selection.name : "Attach selection"}
@@ -353,7 +431,7 @@ export function Assistant() {
                   Stop
                 </Button>
               ) : (
-                <Button size="sm" disabled={!question.trim()} onClick={() => void send(question)}>
+                <Button size="sm" disabled={!message.trim()} onClick={() => void send(message)}>
                   Review request
                 </Button>
               )}

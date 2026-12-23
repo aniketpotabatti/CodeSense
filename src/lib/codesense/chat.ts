@@ -1,7 +1,7 @@
 import { exclusions, historyCount } from "./privacy.ts";
 import type { ContextFile, FileTab, Settings } from "./types.ts";
 
-export type Turn = { question: string; answer: string; sources: string[]; incomplete?: boolean };
+export type Turn = { question: string; answer: string; sources: string[]; debug?: boolean; incomplete?: boolean };
 export type Thread = { id: string; turns: Turn[] };
 export type Attachment = { file: FileTab; name: string; content: string; offset: number };
 

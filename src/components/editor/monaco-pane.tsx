@@ -123,6 +123,23 @@ export function MonacoPane() {
     monaco.editor.setTheme("codesense-dark");
     registerSuggestProvider(monaco);
     setEditor(editor);
+    const explainError = editor.addAction({
+      id: "codesense.explainError",
+      label: "Explain Error",
+      contextMenuGroupId: "navigation",
+      run: () => {
+        const model = editor.getModel();
+        const file = getActiveFile();
+        if (!model || model.uri.path !== "/" + file.id) return;
+        const line = editor.getPosition()?.lineNumber ?? 1;
+        const marker = monaco.editor.getModelMarkers({ resource: model.uri })
+          .find(m => m.startLineNumber <= line && m.endLineNumber >= line);
+        const code = typeof marker?.code === "object" ? marker.code.value : marker?.code;
+        const debug = marker ? file.name + ":" + marker.startLineNumber + ":" + marker.startColumn +
+          " " + [marker.source, code, marker.message].filter(Boolean).join(" ") : "";
+        useCodesense.setState({ ask: { debug, source: marker ? file : undefined } });
+      },
+    });
     function cancelPending() {
       suggestGen++;
       if (selectTimer.current) window.clearTimeout(selectTimer.current);
@@ -160,6 +177,7 @@ export function MonacoPane() {
       editor.setScrollPosition({ scrollTop: view.scrollTop, scrollLeft: view.scrollLeft }, monaco.editor.ScrollType.Immediate);
     });
     editor.onDidDispose(() => {
+      explainError.dispose();
       host.removeEventListener("paste", checkPaste, true);
       cancelPending();
       setEditor(null);

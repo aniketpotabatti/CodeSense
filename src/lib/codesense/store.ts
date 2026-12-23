@@ -47,7 +47,7 @@ export type Insight = {
 };
 
 type Store = {
-  ask?: { insight?: string; source?: FileTab };
+  ask?: { debug?: string; insight?: string; source?: FileTab };
   preview?: { draft: Draft; resolve: (input?: CodesenseRequest) => void };
   project: Recent;
   recent: Recent[];
