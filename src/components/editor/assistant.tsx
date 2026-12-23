@@ -1,3 +1,4 @@
+import { specification } from "@/lib/codesense/evidence";
 import { boundedReport, locations, nearby } from "@/lib/codesense/debug";
 import { openFile } from "./workspace";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -385,21 +386,48 @@ export function Assistant() {
                   Explain Error
                 </Button>
               )}
+              {available.some((f) => specification(f.name)) && (
+                <details>
+                  <summary className="cursor-pointer">Schema and API context</summary>
+                  <div className="max-h-28 overflow-auto">
+                    {available
+                      .filter((f) => specification(f.name))
+                      .map((f) => (
+                        <label key={f.id} className="flex gap-2 break-all">
+                          <input
+                            type="checkbox"
+                            checked={ids.includes(f.id)}
+                            onChange={(e) =>
+                              choose(
+                                e.target.checked ? [...ids, f.id] : ids.filter((x) => x !== f.id),
+                              )
+                            }
+                          />
+                          {f.name}
+                        </label>
+                      ))}
+                  </div>
+                </details>
+              )}
               <details>
                 <summary className="cursor-pointer">Workspace files ({ids.length})</summary>
                 <div className="max-h-28 overflow-auto">
-                  {available.map((f) => (
-                    <label key={f.id} className="flex gap-2 break-all">
-                      <input
-                        type="checkbox"
-                        checked={ids.includes(f.id)}
-                        onChange={(e) =>
-                          choose(e.target.checked ? [...ids, f.id] : ids.filter((x) => x !== f.id))
-                        }
-                      />
-                      {f.name}
-                    </label>
-                  ))}
+                  {available
+                    .filter((f) => !specification(f.name))
+                    .map((f) => (
+                      <label key={f.id} className="flex gap-2 break-all">
+                        <input
+                          type="checkbox"
+                          checked={ids.includes(f.id)}
+                          onChange={(e) =>
+                            choose(
+                              e.target.checked ? [...ids, f.id] : ids.filter((x) => x !== f.id),
+                            )
+                          }
+                        />
+                        {f.name}
+                      </label>
+                    ))}
                 </div>
               </details>
               <textarea
@@ -441,6 +469,7 @@ export function Assistant() {
       </Dialog.Root>
       {edit && (
         <RefactorDiffDialog
+          file={edit.file}
           original={edit.file.content}
           modified={edit.modified}
           onClose={() => compare(undefined)}

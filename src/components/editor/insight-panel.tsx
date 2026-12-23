@@ -59,7 +59,7 @@ export function InsightPanel() {
     if (panelTab === "complexity" && complexity) {
       return [
         "Maintainability: " + complexity.score + "/100",
-        "Cyclomatic complexity: " + complexity.cyclomatic,
+        "Estimated cyclomatic complexity: " + complexity.cyclomatic,
         "Time: " + complexity.estimatedTime + " · Space: " + complexity.estimatedSpace,
         ...complexity.functions.map(f => "- " + f.name + " (line " + f.startLine + ") complexity " + f.cyclomatic),
         ...complexity.issues.map(i => "- Line " + i.line + ": " + i.message),
@@ -735,6 +735,7 @@ function RefactorBlock({
       </section>
       {diffOpen && ready && source && (
         <RefactorDiffDialog
+          file={source}
           original={source.content}
           modified={modified}
           onClose={() => setDiffOpen(false)}
@@ -866,15 +867,15 @@ function ComplexityBody({
         <div>
           <h2 className="text-sm font-semibold text-foreground">Complexity profile</h2>
           <p className="text-xs text-muted">
-            {complexity.language} · {complexity.lines} lines · score {complexity.score}/100
+            {complexity.language} · {complexity.lines} lines · heuristic score {complexity.score}/100
           </p>
         </div>
         <Badge variant={scoreVariant}>Score {complexity.score}</Badge>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <Stat label="Cyclomatic" value={String(complexity.cyclomatic)} />
-        <Stat label="Max nesting" value={String(complexity.maxNestingDepth)} />
+        <Stat label="Est. cyclomatic" value={String(complexity.cyclomatic)} />
+        <Stat label="Est. max nesting" value={String(complexity.maxNestingDepth)} />
         <Stat label="Est. time" value={complexity.estimatedTime} />
         <Stat label="Est. space" value={complexity.estimatedSpace} />
       </div>

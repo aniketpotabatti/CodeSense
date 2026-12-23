@@ -1,3 +1,4 @@
+import { Intelligence } from "./intelligence";
 import { ProjectActions } from "./project-actions";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -181,6 +182,9 @@ export function Workspace({ children }: { children: ReactNode }) {
   const files = useCodesense((s) => s.files);
   const mobile = useMediaQuery("(max-width: 767px)");
   const [shown, show] = useState(false);
+  useEffect(() => {
+    if (mobile && state().ask) show(false);
+  }, [mobile]);
   const [path, setPath] = useState<FileTab | null | undefined>();
   const [query, search] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -298,6 +302,7 @@ export function Workspace({ children }: { children: ReactNode }) {
         />
       </label>
       <div className="min-h-0 flex-1 overflow-auto">
+        {!query.trim() && <Intelligence select={selected} />}
         {query.trim() ? (
           <>
             <p role="status" className="p-2 text-xs text-muted">

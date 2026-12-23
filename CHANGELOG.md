@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-23
+
+### Added
+
+- Navigate relative JavaScript and TypeScript imports, module declarations and reference candidates from the explorer. Review language support and attach schema or API files explicitly in Ask.
+- Compare line counts, repeated blocks, cyclomatic complexity and nesting for selected refactor changes. The viewer labels heuristic estimates and compares passes from matching executed Jest or Vitest reports.
+
 ## [0.6.4] - 2026-12-23
 
 ### Added

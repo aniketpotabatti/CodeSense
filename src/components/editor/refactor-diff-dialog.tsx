@@ -1,3 +1,4 @@
+import { ComparisonMetrics } from "./intelligence";
 import * as Dialog from "@radix-ui/react-dialog";
 import { History } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
@@ -55,7 +56,8 @@ function ChangeList({ hunks, excluded, toggle }: {
   );
 }
 
-export function RefactorDiffDialog({ original, modified, onClose, onApply }: {
+export function RefactorDiffDialog({ file, original, modified, onClose, onApply }: {
+  file: import("@/lib/codesense/types").FileTab;
   original: string;
   modified: string;
   onClose: () => void;
@@ -68,6 +70,7 @@ export function RefactorDiffDialog({ original, modified, onClose, onApply }: {
       <Dialog.Description className="text-sm text-muted">
         Uncheck changes to leave those lines untouched. Applying saves a local checkpoint.
       </Dialog.Description>
+      {hunks && <ComparisonMetrics file={file} modified={selectedText(original,hunks,excluded)} />}
       <ChangeList hunks={hunks} excluded={excluded} toggle={index => {
         const next = new Set(excluded);
         if (next.has(index)) next.delete(index);

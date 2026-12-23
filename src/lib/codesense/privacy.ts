@@ -1,3 +1,4 @@
+import { specification } from "./evidence.ts";
 import ignore from "ignore";
 import { isOpen } from "./workspace.ts";
 import { buildMessages, MAX_CONTEXT_CHARS_PER_FILE, providerSnippet } from "./prompts.ts";
@@ -102,7 +103,7 @@ export function draftFor(
           f.id !== file.id &&
           isOpen(f) &&
           f.content.trim() &&
-          (!automatic || !f.local) &&
+          (!automatic || (!f.local && !specification(f.name))) &&
           !excluded(f),
       )
     : [];
@@ -118,7 +119,7 @@ export function draftFor(
 export function initialFiles(draft: Draft) {
   if (draft.input.mode === "ask" || draft.input.mode === "debug")
     return new Set(draft.candidates.map((f) => f.id));
-  return new Set(draft.candidates.filter((f) => !f.local).map((f) => f.id));
+  return new Set(draft.candidates.filter((f) => !f.local && !specification(f.name)).map((f) => f.id));
 }
 
 export function preferences(settings: Settings) {
