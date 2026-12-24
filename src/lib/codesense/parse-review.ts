@@ -20,7 +20,17 @@ function coerceRisk(value: unknown): ReviewRisk | null {
   const severity = SEVERITIES.includes(value.severity as ReviewSeverity)
     ? (value.severity as ReviewSeverity)
     : "medium";
-  return { line, severity, msg };
+  const risk: ReviewRisk = { line, severity, msg };
+  if (typeof value.endLine === "number" && Number.isInteger(value.endLine) && line && value.endLine > line)
+    risk.endLine = value.endLine;
+  if (typeof value.explanation === "string" && value.explanation.trim()) risk.explanation = value.explanation.trim();
+  if (typeof value.suggestion === "string" && value.suggestion.trim()) risk.suggestion = value.suggestion.trim();
+  if (value.confidence === "low" || value.confidence === "medium" || value.confidence === "high")
+    risk.confidence = value.confidence;
+  if (isPlainObject(value.fix) && typeof value.fix.original === "string" && value.fix.original &&
+      typeof value.fix.replacement === "string")
+    risk.fix = {original:value.fix.original,replacement:value.fix.replacement};
+  return risk;
 }
 
 function coerce(value: unknown): ParsedReview | null {

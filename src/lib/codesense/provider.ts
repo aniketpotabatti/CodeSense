@@ -75,6 +75,9 @@ export function demoResponse(ctx: {
           line: 1,
           severity: "low",
           msg: "Consider handling edge cases (e.g. empty inputs or unexpected types) explicitly.",
+          explanation: "Unexpected inputs may take a path the caller did not anticipate. This is a demo reminder.",
+          confidence: "low",
+          suggestion: "Document the expected inputs and add a boundary test.",
         },
       ],
       refactor: {

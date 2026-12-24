@@ -40,7 +40,7 @@ try {
     await request;
     await press("Control+Home");
     await page.keyboard.type("X");
-    await page.getByText(/Outdated/).waitFor();
+    await page.getByText(/Outdated · Source changed/).waitFor();
     await tab(/graph.py/).click();
     release();
     await page.waitForTimeout(250);

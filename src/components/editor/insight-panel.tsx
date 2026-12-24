@@ -1,13 +1,14 @@
+import { ReviewFindings } from "./review-findings";
 import { Activity, Check, Copy, Lightbulb, ListChecks, PauseCircle, Play, ScanText, Sparkles, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import type { ParsedReview, ParsedTest, ReviewRisk, ReviewSeverity, StreamStatus } from "@/lib/codesense/types";
+import type { ParsedReview, ParsedTest, StreamStatus } from "@/lib/codesense/types";
 import { getActiveFile, useCodesense } from "@/lib/codesense/store";
 import type { ComplexityReport } from "@/lib/codesense/complexity";
-import { analyze, LARGE_FILE } from "@/lib/codesense/analysis";
+import { LARGE_FILE } from "@/lib/codesense/analysis";
 import { RequestFeedback } from "./request-feedback";
 import { Markdown } from "./markdown";
 import { matches, replacement } from "@/lib/codesense/editing";
@@ -172,6 +173,7 @@ export function InsightPanel() {
               <Button size="sm" variant="outline" className="mt-2 block" onClick={() => void runComplexity()}>Profile locally</Button>
             </div>
           )}
+          {panelTab === "review" && <ReviewFindings />}
           {online && aiAvailable === false && panelTab !== "complexity" ? (
             <EmptyState
               icon={<PauseCircle className="size-5" />}
@@ -398,18 +400,6 @@ function ExplainBody({
   );
 }
 
-function severityVariant(severity: ReviewSeverity) {
-  switch (severity) {
-    case "critical":
-    case "high":
-      return "danger";
-    case "medium":
-      return "warn";
-    case "low":
-      return "default";
-  }
-}
-
 function ThumbButton({
   kind,
   active,
@@ -452,22 +442,7 @@ function ReviewBody({
   const feedback = useCodesense((s) => s.feedback);
   const rateFeedback = useCodesense((s) => s.rateFeedback);
   const runReview = useCodesense((s) => s.runReview);
-  const file = useCodesense(getActiveFile);
-  const fallback = useMemo(() => insight.text, [insight.text]);
-  const [audit, setAudit] = useState<ReviewRisk[] | "failed" | null>(null);
-  const ready = Boolean(parsed);
-  useEffect(() => {
-    if (!ready) return;
-    const job = new AbortController();
-    setAudit(null);
-    const timer = window.setTimeout(() => {
-      void analyze(file, "audit", job.signal).then(result => {
-        if (!job.signal.aborted) setAudit(result);
-      }).catch(() => { if (!job.signal.aborted) setAudit("failed"); });
-    }, 250);
-    return () => { clearTimeout(timer); job.abort(); };
-  }, [file, ready]);
-  const securityFindings = Array.isArray(audit) ? audit : [];
+  const fallback = insight.text;
 
   if (insight.status === "idle" && !insight.text) {
     return (
@@ -518,39 +493,6 @@ function ReviewBody({
           Walkthrough
         </p>
         <Markdown text={parsed.walkthrough} />
-      </section>
-      <section className="flex flex-col gap-3">
-        <p className="text-sm font-medium text-foreground uppercase tracking-wide">
-          Risks
-        </p>
-        <ul className="flex flex-col gap-2 pl-1">
-          {parsed.risks.map((risk) => (
-            <RiskItem key={risk.msg} risk={risk} rate={rate} rated={feedback[risk.msg]} />
-          ))}
-          {parsed.risks.length === 0 && (
-            <p className="text-sm text-muted">No risks detected.</p>
-          )}
-        </ul>
-      </section>
-      <section className="flex flex-col gap-3">
-        <p className="text-sm font-medium text-foreground uppercase tracking-wide">
-          Security
-        </p>
-        <ul className="flex flex-col gap-2 pl-1">
-          {securityFindings.map((finding) => (
-            <RiskItem
-              key={finding.msg + finding.line}
-              risk={finding}
-              rate={rate}
-              rated={feedback[finding.msg]}
-            />
-          ))}
-          {audit === null && <li role="status">Scanning locally…</li>}
-          {audit === "failed" && <li>Scan unavailable. Try a smaller file.</li>}
-          {Array.isArray(audit) && securityFindings.length === 0 && (
-            <p className="text-sm text-muted">No security issues detected.</p>
-          )}
-        </ul>
       </section>
       {parsed.refactor && (
         <RefactorBlock
@@ -657,33 +599,6 @@ function TestBody({
         </div>
       </section>
     </div>
-  );
-}
-
-function RiskItem({
-  risk,
-  rate,
-  rated,
-}: {
-  risk: ReviewRisk;
-  rate: (key: string, kind: "up" | "down") => void;
-  rated: "up" | "down" | undefined;
-}) {
-  const label = risk.severity.charAt(0).toUpperCase() + risk.severity.slice(1);
-  return (
-    <li className="flex flex-col gap-2 pt-2 border-l-2 pl-3 border-surface">
-      <div className="flex items-center gap-2">
-        <Badge variant={severityVariant(risk.severity)}>
-          <span className="mr-1">{label}</span>
-          {risk.line != null && <span className="mr-1">line {risk.line}</span>}
-        </Badge>
-      </div>
-      <p className="text-sm leading-relaxed text-foreground">{risk.msg}</p>
-      <div className="flex gap-1">
-        <ThumbButton kind="up" active={rated === "up"} onClick={() => rate(risk.msg, "up")} />
-        <ThumbButton kind="down" active={rated === "down"} onClick={() => rate(risk.msg, "down")} />
-      </div>
-    </li>
   );
 }
 

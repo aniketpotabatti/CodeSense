@@ -51,7 +51,7 @@ export function Assistant() {
   const job = useRef<AbortController | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const debugging = ask?.debug !== undefined;
-  const message = ask?.debug ?? question;
+  const message = ask?.debug ?? ask?.question ?? question;
   const currentId = ask?.insight || debugging ? "" : id;
   const turns = threads.find((t) => t.id === currentId)?.turns ?? [];
   const busy = partial !== null;
@@ -439,7 +439,7 @@ export function Assistant() {
                 onChange={(e) =>
                   debugging
                     ? useCodesense.setState({ ask: { ...ask, debug: e.target.value } })
-                    : type(e.target.value)
+                    : ask?.question !== undefined ? useCodesense.setState({ask:{...ask,question:e.target.value}}) : type(e.target.value)
                 }
               />
             </fieldset>

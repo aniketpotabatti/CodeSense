@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
+### Added
+
+- Review findings appear inline and in file groups with severity counts, status filters, source links, confidence labels and deeper explanations through Ask.
+- Preview individual fixes, dismiss or resolve findings, recheck after edits and export selected findings as a Markdown file or a pull request comment.
+
 ## [0.6.5] - 2026-12-23
 
 ### Added

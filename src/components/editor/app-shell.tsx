@@ -1,3 +1,4 @@
+import { ReviewAnnotations } from "./review-findings";
 import { Assistant } from "./assistant";
 import { RequestPreview } from "./request-preview";
 import { useEffect, useState } from "react";
@@ -18,6 +19,11 @@ export function AppShell() {
   const isMobile = useMediaQuery("(max-width: 767px)");
   const [insightOpen, setInsightOpen] = useState(false);
 
+  useEffect(()=>{
+    const close=()=>setInsightOpen(false);
+    window.addEventListener("codesense-review-jump",close);
+    return ()=>window.removeEventListener("codesense-review-jump",close);
+  },[]);
   const [ready, setReady] = useState(false);
   const preview = useCodesense(s => s.preview);
   const project = useCodesense(s => s.project);
@@ -43,6 +49,7 @@ export function AppShell() {
       <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
         <MarkdownStyles />
         <Toolbar />
+        <ReviewAnnotations />
         <Assistant key={project.id} />
         {preview && <RequestPreview />}
         <Workspace>

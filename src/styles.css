@@ -292,3 +292,11 @@
   color: var(--color-muted);
   font-size: 0.875rem;
 }
+
+.monaco-editor .review-high, .monaco-editor .review-critical { color: var(--color-destructive); }
+.monaco-editor .review-medium { color: #d97706; }
+.monaco-editor .review-low { color: var(--color-accent); }
+.monaco-editor .review-gutter { border-left: 3px solid currentColor; }
+.monaco-editor .review-note { font-style: italic; }
+.monaco-editor .review-line { background-color: color-mix(in srgb, var(--color-accent) 6%, transparent); }
+.monaco-editor .review-focus { background-color: color-mix(in srgb, var(--color-accent) 22%, transparent); }

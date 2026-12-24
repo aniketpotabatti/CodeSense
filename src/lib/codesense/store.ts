@@ -1,3 +1,4 @@
+import {reconcile,type Reviews} from "./findings";
 import { openProjects, recentProjects, readProject, writeProject, type Project, type Recent } from "./workspace-db";
 import { draftFor, prepare, initialFiles, persistent, historyCount, type Draft } from "./privacy";
 import { decryptKey } from "./crypto";
@@ -47,7 +48,9 @@ export type Insight = {
 };
 
 type Store = {
-  ask?: { debug?: string; insight?: string; source?: FileTab };
+  reviews: Reviews;
+  focusedFinding?: string;
+  ask?: { question?:string; debug?: string; insight?: string; source?: FileTab };
   preview?: { draft: Draft; resolve: (input?: CodesenseRequest) => void };
   project: Recent;
   recent: Recent[];
@@ -269,6 +272,23 @@ async function runTool(
     if (controller.signal.aborted) return;
     const done = result("done");
     if (!done.text.trim()) throw new Error("Empty response. Retry or adjust the selected code.");
+    if (tool==="review" && done.review) {
+      const risks=done.review.risks.map(risk => {
+        if (!risk.fix || input.snippet.includes(risk.fix.original)) return risk;
+        return {...risk,fix:undefined};
+      });
+      const previous=get().reviews[file.id];
+      const pending={...reconcile(file,risks,[],previous),scanning:true,absent:0};
+      set({reviews:{...get().reviews,[file.id]:pending}});
+      void analyze(file,"audit",controller.signal).catch(()=>null).then(local=>{
+        const reviews=get().reviews;
+        if(reviews[file.id]!==pending)return;
+        const completed = reconcile(file, risks, local, previous);
+        // Preserve focus and DOM identity while adding the local scan results.
+        completed.findings = [...pending.findings, ...completed.findings.slice(risks.length)];
+        set({ reviews: { ...reviews, [file.id]: completed } });
+      });
+    }
     update({ remaining, [tool]: done });
     if (!automatic) void get().addHistoryEntry({
       mode: tool, language: file.language, fileId: file.id, fileName: file.name,
@@ -298,6 +318,7 @@ export const useCodesense = create<Store>()(
     (set, get) => ({
       project: { id: "default", name: "My workspace" },
       recent: [],
+      reviews: {},
       files: cloneSamples(),
       activeFileId: "retry",
       cursor: { line: 1, col: 1 },
@@ -421,6 +442,11 @@ export const useCodesense = create<Store>()(
           profileJob?.abort();
           set({ complexity: null, complexityStatus: "idle", complexityError: null });
         } else if (get()[tab].status !== "streaming") {
+          if (tab === "review") {
+            const reviews = { ...get().reviews };
+            delete reviews[get().activeFileId];
+            set({ reviews, focusedFinding: undefined });
+          }
           set({ [tab]: emptyInsight(), ...(tab === "suggest" ? { suggestPreview: "" } : {}) });
         }
       },
@@ -442,7 +468,7 @@ export const useCodesense = create<Store>()(
         set({
           suggest: emptyInsight(),
           complexity: null, complexityStatus: "idle", complexityError: null,
-          ask: undefined, project: { id, name }, recent, files, activeFileId,
+          reviews: {}, focusedFinding: undefined, ask: undefined, project: { id, name }, recent, files, activeFileId,
           selection: "", previewSource: undefined, cursor: { line: 1, col: 1 },
           streaming: useCodesense.getInitialState().streaming,
           explain: emptyInsight(),

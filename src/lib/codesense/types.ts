@@ -46,6 +46,11 @@ export type StreamingMetrics = {
 export type ReviewSeverity = "low" | "medium" | "high" | "critical";
 
 export type ReviewRisk = {
+  endLine?: number;
+  explanation?: string;
+  suggestion?: string;
+  confidence?: "low" | "medium" | "high";
+  fix?: { original: string; replacement: string };
   line: number | null;
   severity: ReviewSeverity;
   msg: string;
@@ -137,7 +142,7 @@ export const MAX_OUTPUT_TOKENS: Record<Mode, number> = {
   ask: 1600,
   debug: 1600,
   explain: 400,
-  review: 600,
+  review: 1600,
   suggest: 180,
   test: 500,
 };

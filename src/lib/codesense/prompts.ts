@@ -93,12 +93,13 @@ Return STRICT JSON only — no markdown fences, no preamble, no trailing text. T
   "summary": "plain-language 2-4 sentence summary of what the code does (intent, not syntax)",
   "walkthrough": "brief walkthrough of the code, block by block",
   "risks": [
-    { "line": <number | null>, "severity": "low | medium | high", "msg": "actionable issue and why" }
+    { "line": <number | null>, "severity": "low | medium | high", "endLine": <number | null>, "msg": "specific issue", "explanation": "why it matters", "confidence": "low | medium | high", "suggestion": "minimal correction", "fix": {"original": "unique exact source", "replacement": "corrected source"} }
   ],
   "refactor": { "original": "<exact unique source block including whitespace>", "diff": "<optional replacement snippet or empty string>", "description": "why this refactor helps" }
 }
 
 Rules:
+- Use one-based snippet line ranges. For a file-wide risk use null. Omit fix unless a unique exact replacement at the reported line is safe to propose. Confidence is an estimate, never independent verification.
 - Base every risk on actual code in the snippet; do not invent bugs that are not present.
 - Line numbers are 1-based, or null when not applicable to a specific line.
 - Keep the whole response concise (roughly under 200 words of content).
